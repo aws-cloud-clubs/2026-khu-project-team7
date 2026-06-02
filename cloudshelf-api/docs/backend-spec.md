@@ -44,13 +44,6 @@ in-region availability in `ap-northeast-2`:
 - [Titan Text Embeddings V2](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-titan-text-embeddings-v2.html)
 - [Claude 3 Haiku](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-3-haiku.html)
 
-The Worker role can complete the account's first Claude 3 Haiku activation.
-Its `aws-marketplace:Subscribe` permission is restricted with
-`ForAnyValue:StringEquals` to the Haiku product ID `prod-ozonys2hmmpeu`; the
-required subscription lookup and unsubscribe permissions remain account-scoped
-because AWS Marketplace does not support the same product condition for those
-actions.
-
 ## Runtime Flows
 
 ### Document ingestion
@@ -272,10 +265,8 @@ the Worker Lambda package.
 
 `CloudShelfStack` was deployed in `ap-northeast-2` on June 3, 2026. The real
 AWS smoke test has confirmed API Gateway, regional presigned S3 upload, SQS,
-Worker Lambda, DynamoDB, Titan embedding, document listing, and keyword search.
-The final Claude 3 Haiku answer and note checks must be rerun after the
-account's one-time Anthropic use-case form and Marketplace subscription finish
-propagating.
+Worker Lambda, DynamoDB, Titan embedding, document listing, keyword search,
+Claude 3 Haiku answers, source citations, and note creation/listing.
 
 Docker Desktop must be running during deployment because CDK builds the
 Python Lambda bundle in the AWS SAM Python 3.12 image.
