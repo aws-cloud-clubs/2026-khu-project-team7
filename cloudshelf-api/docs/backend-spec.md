@@ -198,13 +198,18 @@ The CDK stack creates:
 Pass `-c budgetEmail=you@example.com` during deployment to receive
 notifications at 50 percent actual spend and 80 percent forecasted spend.
 
+SQS partial batch failures are returned by the Worker handler. A failed job can
+therefore appear in structured Worker logs and retry through SQS while the
+Lambda `Errors` metric stays at zero. Inspect the Worker logs and DLQ metrics
+alongside the Lambda error metric.
+
 ## MVP Teardown
 
 The default deployment is ephemeral. End the MVP operation period and remove
 the application stack, uploaded S3 objects, and DynamoDB rows with one command:
 
 ```bash
-npm run teardown
+npm run teardown -- --profile cloudshelf
 ```
 
 The S3 bucket uses automatic object deletion and both the S3 bucket and
@@ -215,7 +220,7 @@ Deploy with `-c retainData=true` only when documents and rows must survive app
 stack deletion:
 
 ```bash
-npm run deploy -- -c budgetEmail=you@example.com -c retainData=true
+npm run deploy -- --profile cloudshelf -c budgetEmail=you@example.com -c retainData=true
 ```
 
 Resources retained in that mode must be removed manually when they are no
@@ -252,13 +257,17 @@ creation/listing routes against real services.
 ```bash
 npm install
 npm run verify
-npm run deploy -- -c budgetEmail=you@example.com
+npm run deploy -- --profile cloudshelf -c budgetEmail=you@example.com
 ```
 
 `npm run deploy` enables Python dependency bundling so `pypdf` is included in
-the Worker Lambda package. A real AWS smoke test is still required after
-deployment to confirm account permissions and Bedrock model access in
-`ap-northeast-2`.
+the Worker Lambda package.
+
+`CloudShelfStack` was deployed in `ap-northeast-2` on June 3, 2026. The real
+AWS smoke test has confirmed API Gateway, regional presigned S3 upload, SQS,
+Worker Lambda, DynamoDB, Titan embedding, document listing, and keyword search.
+The final Claude 3 Haiku answer and note checks must be rerun after the
+account's one-time Anthropic use-case form finishes propagating.
 
 Docker Desktop must be running during deployment because CDK builds the
 Python Lambda bundle in the AWS SAM Python 3.12 image.

@@ -30,7 +30,7 @@ npm run cdk -- deploy -c bundlePythonDeps=true
 budget notification email when deploying:
 
 ```bash
-npm run deploy -- -c budgetEmail=you@example.com
+npm run deploy -- --profile cloudshelf -c budgetEmail=you@example.com
 ```
 
 Docker Desktop must be running during deployment so CDK can bundle `pypdf`.
@@ -44,7 +44,7 @@ The default stack is ephemeral. When the MVP operation period ends, remove the
 application stack, uploaded S3 objects, and DynamoDB rows with one command:
 
 ```bash
-npm run teardown
+npm run teardown -- --profile cloudshelf
 ```
 
 Deploy with `-c retainData=true` only when S3 documents and DynamoDB rows must
