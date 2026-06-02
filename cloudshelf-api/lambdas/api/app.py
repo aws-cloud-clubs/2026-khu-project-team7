@@ -16,8 +16,19 @@ BUCKET = os.environ["DOCUMENTS_BUCKET"]
 TABLE_NAME = os.environ["LIBRARY_TABLE"]
 QUEUE_URL = os.environ["AGENT_QUEUE_URL"]
 DEFAULT_USER_ID = os.environ.get("DEFAULT_USER_ID", "demo-user")
+ALLOWED_FILE_SUFFIXES = {".md", ".pdf", ".txt"}
+MAX_COLLECTION_LENGTH = 80
+MAX_FILE_NAME_LENGTH = 180
+MAX_NOTE_LENGTH = 4000
+MAX_QUESTION_LENGTH = 1000
 
 table = dynamodb.Table(TABLE_NAME)
+
+
+class ClientError(Exception):
+    def __init__(self, message: str, status: int = 400) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
@@ -69,6 +80,9 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
 
         return _json({"message": "Not found", "route": route}, status=404)
 
+    except ClientError as exc:
+        _log("api.client_error", {"error": str(exc), "route": route, "status": exc.status})
+        return _json({"message": str(exc)}, status=exc.status)
     except Exception as exc:
         _log("api.error", {"error": str(exc), "route": route})
         return _json({"message": "Internal server error"}, status=500)
@@ -94,19 +108,14 @@ def _user_id(event: dict[str, Any]) -> str:
 
 
 def _list_documents(user_id: str) -> list[dict[str, Any]]:
-    response = table.query(
-        KeyConditionExpression="pk = :pk AND begins_with(sk, :sk)",
-        ExpressionAttributeValues={":pk": f"USER#{user_id}", ":sk": "DOC#"},
-        ScanIndexForward=False,
-    )
-    return [_clean_item(item) for item in response.get("Items", [])]
+    return [_clean_item(item) for item in _query_items(user_id, "DOC#", scan_forward=False)]
 
 
 def _create_upload_url(user_id: str, body: dict[str, Any]) -> dict[str, Any]:
     document_id = f"doc-{uuid.uuid4().hex[:12]}"
-    file_name = body.get("fileName", "untitled.txt")
+    file_name = _validate_file_name(body.get("fileName", "untitled.txt"))
     content_type = body.get("contentType", "text/plain")
-    collection = body.get("collection", "default")
+    collection = _validate_collection(body.get("collection", "default"))
     now = _now()
     object_key = f"users/{user_id}/documents/{document_id}/{file_name}"
 
@@ -140,7 +149,13 @@ def _create_upload_url(user_id: str, body: dict[str, Any]) -> dict[str, Any]:
 def _enqueue_document_job(user_id: str, document_id: str) -> dict[str, Any]:
     document = _get_document(user_id, document_id)
     if not document:
-        raise ValueError("document not found")
+        raise ClientError("document not found", status=404)
+    if document.get("status") in {"QUEUED", "PROCESSING"}:
+        raise ClientError("document processing is already in progress", status=409)
+    try:
+        s3.head_object(Bucket=BUCKET, Key=document["objectKey"])
+    except Exception as exc:
+        raise ClientError("document upload has not completed", status=409) from exc
 
     job_id = f"job-{uuid.uuid4().hex[:12]}"
     now = _now()
@@ -177,7 +192,7 @@ def _enqueue_document_job(user_id: str, document_id: str) -> dict[str, Any]:
         "문서 인덱싱 작업이 대기열에 들어갔습니다.",
         {"documentId": document_id},
     )
-    _set_document_status(user_id, document_id, "QUEUED")
+    _set_document_status(user_id, document_id, "QUEUED", job_id)
     return {"jobId": job_id, "status": "QUEUED"}
 
 
@@ -202,26 +217,16 @@ def _get_job_with_events(user_id: str, job_id: str) -> dict[str, Any] | None:
 
 
 def _list_job_events(user_id: str, job_id: str) -> list[dict[str, Any]]:
-    response = table.query(
-        KeyConditionExpression="pk = :pk AND begins_with(sk, :sk)",
-        ExpressionAttributeValues={":pk": f"USER#{user_id}", ":sk": f"EVENT#{job_id}#"},
-        ScanIndexForward=True,
-    )
-    return [_clean_item(item) for item in response.get("Items", [])]
+    return [_clean_item(item) for item in _query_items(user_id, f"EVENT#{job_id}#")]
 
 
 def _search_chunks(user_id: str, query: str, collection: str | None = None) -> list[dict[str, Any]]:
     if not query.strip():
         return []
 
-    response = table.query(
-        KeyConditionExpression="pk = :pk AND begins_with(sk, :sk)",
-        ExpressionAttributeValues={":pk": f"USER#{user_id}", ":sk": "CHUNK#"},
-        Limit=200,
-    )
     terms = {term.lower() for term in query.split() if len(term) > 1}
     ranked = []
-    for item in response.get("Items", []):
+    for item in _query_items(user_id, "CHUNK#", limit=1000):
         if collection and item.get("collection") != collection:
             continue
         text = item.get("text", "")
@@ -246,8 +251,10 @@ def _search_chunks(user_id: str, query: str, collection: str | None = None) -> l
 def _enqueue_question_job(user_id: str, body: dict[str, Any]) -> dict[str, Any]:
     question = body.get("question", "").strip()
     if not question:
-        raise ValueError("question is required")
-    collection = body.get("collection")
+        raise ClientError("question is required")
+    if len(question) > MAX_QUESTION_LENGTH:
+        raise ClientError(f"question must be at most {MAX_QUESTION_LENGTH} characters")
+    collection = _validate_collection(body["collection"]) if body.get("collection") else None
 
     job_id = f"job-{uuid.uuid4().hex[:12]}"
     now = _now()
@@ -284,6 +291,11 @@ def _enqueue_question_job(user_id: str, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _create_note(user_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    note_body = body.get("body", "").strip()
+    if not note_body:
+        raise ClientError("note body is required")
+    if len(note_body) > MAX_NOTE_LENGTH:
+        raise ClientError(f"note body must be at most {MAX_NOTE_LENGTH} characters")
     note_id = f"note-{uuid.uuid4().hex[:12]}"
     now = _now()
     item = {
@@ -295,7 +307,7 @@ def _create_note(user_id: str, body: dict[str, Any]) -> dict[str, Any]:
         "documentId": body.get("documentId"),
         "chunkId": body.get("chunkId"),
         "selectedText": body.get("selectedText", ""),
-        "body": body.get("body", ""),
+        "body": note_body,
         "tags": body.get("tags", []),
         "createdAt": now,
         "updatedAt": now,
@@ -305,24 +317,72 @@ def _create_note(user_id: str, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _list_notes(user_id: str, document_id: str | None) -> list[dict[str, Any]]:
-    response = table.query(
-        KeyConditionExpression="pk = :pk AND begins_with(sk, :sk)",
-        ExpressionAttributeValues={":pk": f"USER#{user_id}", ":sk": "NOTE#"},
-        ScanIndexForward=False,
-    )
-    notes = [_clean_item(item) for item in response.get("Items", [])]
+    notes = [_clean_item(item) for item in _query_items(user_id, "NOTE#", scan_forward=False)]
     if document_id:
         notes = [note for note in notes if note.get("documentId") == document_id]
     return notes
 
 
-def _set_document_status(user_id: str, document_id: str, status: str) -> None:
+def _set_document_status(user_id: str, document_id: str, status: str, job_id: str | None = None) -> None:
+    expression = "SET #status = :status, updatedAt = :updatedAt"
+    values = {":status": status, ":updatedAt": _now()}
+    if job_id:
+        expression += ", processingJobId = :processingJobId"
+        values[":processingJobId"] = job_id
+    expression += " REMOVE #error"
     table.update_item(
         Key={"pk": f"USER#{user_id}", "sk": f"DOC#{document_id}"},
-        UpdateExpression="SET #status = :status, updatedAt = :updatedAt",
-        ExpressionAttributeNames={"#status": "status"},
-        ExpressionAttributeValues={":status": status, ":updatedAt": _now()},
+        UpdateExpression=expression,
+        ExpressionAttributeNames={"#status": "status", "#error": "error"},
+        ExpressionAttributeValues=values,
     )
+
+
+def _query_items(
+    user_id: str,
+    sort_key_prefix: str,
+    *,
+    limit: int | None = None,
+    scan_forward: bool = True,
+) -> list[dict[str, Any]]:
+    items = []
+    exclusive_start_key = None
+    while True:
+        request = {
+            "KeyConditionExpression": "pk = :pk AND begins_with(sk, :sk)",
+            "ExpressionAttributeValues": {":pk": f"USER#{user_id}", ":sk": sort_key_prefix},
+            "ScanIndexForward": scan_forward,
+        }
+        if exclusive_start_key:
+            request["ExclusiveStartKey"] = exclusive_start_key
+        if limit:
+            request["Limit"] = limit - len(items)
+        response = table.query(**request)
+        items.extend(response.get("Items", []))
+        exclusive_start_key = response.get("LastEvaluatedKey")
+        if not exclusive_start_key or (limit and len(items) >= limit):
+            return items
+
+
+def _validate_collection(collection: Any) -> str:
+    value = str(collection).strip()
+    if not value:
+        raise ClientError("collection is required")
+    if len(value) > MAX_COLLECTION_LENGTH:
+        raise ClientError(f"collection must be at most {MAX_COLLECTION_LENGTH} characters")
+    return value
+
+
+def _validate_file_name(file_name: Any) -> str:
+    value = str(file_name).replace("\\", "/").split("/")[-1].strip()
+    if not value:
+        raise ClientError("fileName is required")
+    if len(value) > MAX_FILE_NAME_LENGTH:
+        raise ClientError(f"fileName must be at most {MAX_FILE_NAME_LENGTH} characters")
+    suffix = f".{value.rsplit('.', 1)[-1].lower()}" if "." in value else ""
+    if suffix not in ALLOWED_FILE_SUFFIXES:
+        raise ClientError("supported file types are PDF, TXT, and MD")
+    return value
 
 
 def _emit_job_event(

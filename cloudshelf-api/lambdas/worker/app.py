@@ -17,37 +17,53 @@ dynamodb = boto3.resource("dynamodb")
 BUCKET = os.environ["DOCUMENTS_BUCKET"]
 TABLE_NAME = os.environ["LIBRARY_TABLE"]
 USE_BEDROCK = os.environ.get("USE_BEDROCK", "false").lower() == "true"
+ALLOW_LOCAL_MODEL_FALLBACK = os.environ.get("ALLOW_LOCAL_MODEL_FALLBACK", "true").lower() == "true"
 EMBEDDING_MODEL_ID = os.environ.get("EMBEDDING_MODEL_ID", "amazon.titan-embed-text-v2:0")
 TEXT_MODEL_ID = os.environ.get("TEXT_MODEL_ID", "anthropic.claude-3-haiku-20240307-v1:0")
+MAX_DOCUMENT_BYTES = int(os.environ.get("MAX_DOCUMENT_BYTES", "20971520"))
+MAX_DOCUMENT_CHUNKS = int(os.environ.get("MAX_DOCUMENT_CHUNKS", "800"))
+MAX_LIBRARY_CHUNKS = int(os.environ.get("MAX_LIBRARY_CHUNKS", "3000"))
 
 table = dynamodb.Table(TABLE_NAME)
 
 
 def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
+    failures = []
     for record in event.get("Records", []):
-        message = json.loads(record["body"])
-        job_type = message.get("jobType")
-        user_id = message["userId"]
-        job_id = message["jobId"]
-
+        message_id = record.get("messageId", "unknown")
         try:
-            _set_job_status(user_id, job_id, "PROCESSING", {"phase": "STARTED"})
-            _emit_job_event(user_id, job_id, "job.started", "Worker Lambda가 작업을 시작했습니다.", {"jobType": job_type})
-            if job_type == "DOCUMENT_INGEST":
-                _ingest_document(message)
-            elif job_type == "QUESTION_ANSWER":
-                _answer_question(message)
-            else:
-                raise ValueError(f"Unsupported job type: {job_type}")
-            _set_job_status(user_id, job_id, "DONE")
-            _emit_job_event(user_id, job_id, "job.done", "작업이 완료되었습니다.", {"jobType": job_type})
+            _process_record(record)
         except Exception as exc:
-            _set_job_status(user_id, job_id, "FAILED", {"error": str(exc)})
-            _emit_job_event(user_id, job_id, "job.failed", "작업 처리 중 오류가 발생했습니다.", {"error": str(exc)})
-            _log("worker.error", {"jobId": job_id, "jobType": job_type, "error": str(exc)})
-            raise
+            failures.append({"itemIdentifier": message_id})
+            _log("worker.record_failed", {"messageId": message_id, "error": str(exc)})
 
-    return {"ok": True}
+    return {"batchItemFailures": failures}
+
+
+def _process_record(record: dict[str, Any]) -> None:
+    message = json.loads(record["body"])
+    job_type = message.get("jobType")
+    user_id = message["userId"]
+    job_id = message["jobId"]
+
+    try:
+        _set_job_status(user_id, job_id, "PROCESSING", {"phase": "STARTED"})
+        _emit_job_event(user_id, job_id, "job.started", "Worker Lambda가 작업을 시작했습니다.", {"jobType": job_type})
+        if job_type == "DOCUMENT_INGEST":
+            _ingest_document(message)
+        elif job_type == "QUESTION_ANSWER":
+            _answer_question(message)
+        else:
+            raise ValueError(f"Unsupported job type: {job_type}")
+        _set_job_status(user_id, job_id, "DONE")
+        _emit_job_event(user_id, job_id, "job.done", "작업이 완료되었습니다.", {"jobType": job_type})
+    except Exception as exc:
+        _set_job_status(user_id, job_id, "FAILED", {"error": str(exc)})
+        if document_id := message.get("documentId"):
+            _set_document_status(user_id, document_id, "FAILED", str(exc))
+        _emit_job_event(user_id, job_id, "job.failed", "작업 처리 중 오류가 발생했습니다.", {"error": str(exc)})
+        _log("worker.error", {"jobId": job_id, "jobType": job_type, "error": str(exc)})
+        raise
 
 
 def _ingest_document(message: dict[str, Any]) -> None:
@@ -70,9 +86,13 @@ def _ingest_document(message: dict[str, Any]) -> None:
     )
     obj = s3.get_object(Bucket=BUCKET, Key=object_key)
     raw = obj["Body"].read()
+    if len(raw) > MAX_DOCUMENT_BYTES:
+        raise ValueError(f"document exceeds {MAX_DOCUMENT_BYTES} byte limit")
     _set_job_status(user_id, job_id, "PROCESSING", {"phase": "EXTRACTING_TEXT"})
     text = _extract_text(raw, title)
     chunks = _chunk_text(text)
+    if len(chunks) > MAX_DOCUMENT_CHUNKS:
+        raise ValueError(f"document exceeds {MAX_DOCUMENT_CHUNKS} chunk limit")
     _emit_job_event(
         user_id,
         job_id,
@@ -82,6 +102,7 @@ def _ingest_document(message: dict[str, Any]) -> None:
     )
 
     _set_job_status(user_id, job_id, "PROCESSING", {"phase": "EMBEDDING_CHUNKS"})
+    _delete_document_chunks(user_id, document_id)
     for index, chunk in enumerate(chunks):
         chunk_id = f"chunk-{index:04d}"
         embedding = _embed_text(chunk)
@@ -181,14 +202,14 @@ def _extract_text(raw: bytes, file_name: str) -> str:
             return "\n".join(page.extract_text() or "" for page in reader.pages)
         except Exception as exc:
             _log("pdf.extract_failed", {"fileName": file_name, "error": str(exc)})
-            return ""
+            raise ValueError("could not extract text from PDF") from exc
     return raw.decode("utf-8", errors="ignore")
 
 
 def _chunk_text(text: str, chunk_size: int = 900, overlap: int = 160) -> list[str]:
     cleaned = re.sub(r"\s+", " ", text).strip()
     if not cleaned:
-        return ["문서에서 텍스트를 추출하지 못했습니다."]
+        raise ValueError("document does not contain extractable text")
 
     chunks = []
     start = 0
@@ -216,6 +237,8 @@ def _embed_text(text: str) -> list[float]:
                 return [float(value) for value in embedding]
         except Exception as exc:
             _log("bedrock.embedding_fallback", {"error": str(exc)})
+            if not ALLOW_LOCAL_MODEL_FALLBACK:
+                raise
     return _hash_embedding(text)
 
 
@@ -231,12 +254,7 @@ def _hash_embedding(text: str, dimensions: int = 64) -> list[float]:
 
 
 def _load_chunks(user_id: str, collection: str | None = None) -> list[dict[str, Any]]:
-    response = table.query(
-        KeyConditionExpression="pk = :pk AND begins_with(sk, :sk)",
-        ExpressionAttributeValues={":pk": f"USER#{user_id}", ":sk": "CHUNK#"},
-        Limit=500,
-    )
-    chunks = response.get("Items", [])
+    chunks = _query_items(user_id, "CHUNK#", MAX_LIBRARY_CHUNKS)
     if collection:
         chunks = [chunk for chunk in chunks if chunk.get("collection") == collection]
     return chunks
@@ -262,6 +280,8 @@ def _cosine(a: list[float], b: list[float]) -> float:
 
 
 def _generate_answer(question: str, ranked: list[tuple[float, dict[str, Any]]]) -> str:
+    if not ranked:
+        return "아직 연결된 자료를 찾지 못했어요. 자료를 더 업로드하거나 검색어를 바꿔보세요."
     context = "\n\n".join(
         f"[{index + 1}] {item.get('title', 'source')} / {item.get('chunkId')}\n{item.get('text', '')[:900]}"
         for index, (_score, item) in enumerate(ranked)
@@ -295,9 +315,9 @@ def _generate_answer(question: str, ranked: list[tuple[float, dict[str, Any]]]) 
                 return content[0].get("text", "")
         except Exception as exc:
             _log("bedrock.answer_fallback", {"error": str(exc)})
+            if not ALLOW_LOCAL_MODEL_FALLBACK:
+                raise
 
-    if not ranked:
-        return "아직 연결된 자료를 찾지 못했어요. 자료를 더 업로드하거나 검색어를 바꿔보세요."
     source_titles = ", ".join(item.get("title", "자료") for _score, item in ranked[:3])
     return f"관련 자료를 찾았습니다: {source_titles}. 상위 근거 chunk를 확인해보세요."
 
@@ -307,13 +327,46 @@ def _get_document(user_id: str, document_id: str) -> dict[str, Any]:
     return response.get("Item") or {}
 
 
-def _set_document_status(user_id: str, document_id: str, status: str) -> None:
+def _set_document_status(user_id: str, document_id: str, status: str, error: str | None = None) -> None:
+    expression = "SET #status = :status, updatedAt = :updatedAt"
+    values = {":status": status, ":updatedAt": _now()}
+    if error:
+        expression += ", #error = :error"
+        values[":error"] = error
+    else:
+        expression += " REMOVE #error"
     table.update_item(
         Key={"pk": f"USER#{user_id}", "sk": f"DOC#{document_id}"},
-        UpdateExpression="SET #status = :status, updatedAt = :updatedAt",
-        ExpressionAttributeNames={"#status": "status"},
-        ExpressionAttributeValues={":status": status, ":updatedAt": _now()},
+        UpdateExpression=expression,
+        ExpressionAttributeNames={"#status": "status", "#error": "error"},
+        ExpressionAttributeValues=values,
     )
+
+
+def _delete_document_chunks(user_id: str, document_id: str) -> None:
+    chunks = _query_items(user_id, f"CHUNK#{document_id}#", MAX_DOCUMENT_CHUNKS + 1)
+    with table.batch_writer() as batch:
+        for chunk in chunks:
+            batch.delete_item(Key={"pk": chunk["pk"], "sk": chunk["sk"]})
+
+
+def _query_items(user_id: str, sort_key_prefix: str, limit: int) -> list[dict[str, Any]]:
+    items = []
+    exclusive_start_key = None
+    while len(items) < limit:
+        request = {
+            "KeyConditionExpression": "pk = :pk AND begins_with(sk, :sk)",
+            "ExpressionAttributeValues": {":pk": f"USER#{user_id}", ":sk": sort_key_prefix},
+            "Limit": limit - len(items),
+        }
+        if exclusive_start_key:
+            request["ExclusiveStartKey"] = exclusive_start_key
+        response = table.query(**request)
+        items.extend(response.get("Items", []))
+        exclusive_start_key = response.get("LastEvaluatedKey")
+        if not exclusive_start_key:
+            break
+    return items
 
 
 def _set_job_status(user_id: str, job_id: str, status: str, extra: dict[str, Any] | None = None) -> None:

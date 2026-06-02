@@ -3,6 +3,7 @@ import * as cdk from "aws-cdk-lib";
 import { Duration, RemovalPolicy, Stack, StackProps } from "aws-cdk-lib";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import * as integrations from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import * as budgets from "aws-cdk-lib/aws-budgets";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as iam from "aws-cdk-lib/aws-iam";
@@ -41,8 +42,16 @@ export class CloudShelfStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN
     });
 
+    const deadLetterQueue = new sqs.Queue(this, "AgentDeadLetterQueue", {
+      retentionPeriod: Duration.days(4)
+    });
+
     const agentQueue = new sqs.Queue(this, "AgentQueue", {
-      visibilityTimeout: Duration.minutes(5),
+      deadLetterQueue: {
+        maxReceiveCount: 3,
+        queue: deadLetterQueue
+      },
+      visibilityTimeout: Duration.minutes(16),
       retentionPeriod: Duration.days(4)
     });
 
@@ -97,21 +106,26 @@ export class CloudShelfStack extends Stack {
       architecture: lambda.Architecture.ARM_64,
       handler: "app.handler",
       code: workerCode,
-      timeout: Duration.minutes(3),
+      timeout: Duration.minutes(15),
       memorySize: 1024,
+      reservedConcurrentExecutions: 20,
       environment: {
         ...commonEnvironment,
+        ALLOW_LOCAL_MODEL_FALLBACK: "false",
         USE_BEDROCK: "true",
         EMBEDDING_MODEL_ID: "amazon.titan-embed-text-v2:0",
-        TEXT_MODEL_ID: "anthropic.claude-3-haiku-20240307-v1:0"
+        TEXT_MODEL_ID: "anthropic.claude-3-haiku-20240307-v1:0",
+        MAX_DOCUMENT_BYTES: "20971520",
+        MAX_DOCUMENT_CHUNKS: "800",
+        MAX_LIBRARY_CHUNKS: "3000"
       },
       logGroup: workerLogGroup
     });
 
     workerFunction.addEventSource(
       new eventSources.SqsEventSource(agentQueue, {
-        batchSize: 3,
-        maxBatchingWindow: Duration.seconds(10)
+        batchSize: 1,
+        reportBatchItemFailures: true
       })
     );
 
@@ -172,8 +186,16 @@ export class CloudShelfStack extends Stack {
         right: [
           agentQueue.metricApproximateNumberOfMessagesVisible({
             label: "visible messages"
+          }),
+          agentQueue.metricApproximateAgeOfOldestMessage({
+            label: "oldest message age"
           })
         ]
+      }),
+      new cloudwatch.GraphWidget({
+        title: "Worker errors and dead-letter queue",
+        left: [workerFunction.metricErrors()],
+        right: [deadLetterQueue.metricApproximateNumberOfMessagesVisible()]
       })
     );
 
@@ -184,12 +206,72 @@ export class CloudShelfStack extends Stack {
       alarmDescription: "CloudShelf API Lambda error count exceeded threshold."
     });
 
+    new cloudwatch.Alarm(this, "WorkerErrorAlarm", {
+      metric: workerFunction.metricErrors(),
+      threshold: 1,
+      evaluationPeriods: 1,
+      alarmDescription: "CloudShelf worker Lambda failed to process a queued job."
+    });
+
+    new cloudwatch.Alarm(this, "QueueAgeAlarm", {
+      metric: agentQueue.metricApproximateAgeOfOldestMessage(),
+      threshold: Duration.minutes(5).toSeconds(),
+      evaluationPeriods: 1,
+      alarmDescription: "CloudShelf queued jobs have waited more than five minutes."
+    });
+
+    new cloudwatch.Alarm(this, "DeadLetterQueueAlarm", {
+      metric: deadLetterQueue.metricApproximateNumberOfMessagesVisible(),
+      threshold: 1,
+      evaluationPeriods: 1,
+      alarmDescription: "CloudShelf has a job in its dead-letter queue."
+    });
+
+    const budgetEmail = this.node.tryGetContext("budgetEmail");
+    new budgets.CfnBudget(this, "MonthlyCostBudget", {
+      budget: {
+        budgetLimit: {
+          amount: 30,
+          unit: "USD"
+        },
+        budgetName: "CloudShelf-MVP-Monthly",
+        budgetType: "COST",
+        timeUnit: "MONTHLY"
+      },
+      notificationsWithSubscribers: budgetEmail
+        ? [
+            {
+              notification: {
+                comparisonOperator: "GREATER_THAN",
+                notificationType: "FORECASTED",
+                threshold: 80,
+                thresholdType: "PERCENTAGE"
+              },
+              subscribers: [
+                {
+                  address: budgetEmail,
+                  subscriptionType: "EMAIL"
+                }
+              ]
+            }
+          ]
+        : undefined
+    });
+
     new cdk.CfnOutput(this, "ApiUrl", {
       value: httpApi.url ?? "unknown"
     });
 
     new cdk.CfnOutput(this, "DocumentsBucketName", {
       value: documentsBucket.bucketName
+    });
+
+    new cdk.CfnOutput(this, "AgentQueueName", {
+      value: agentQueue.queueName
+    });
+
+    new cdk.CfnOutput(this, "AgentDeadLetterQueueName", {
+      value: deadLetterQueue.queueName
     });
   }
 }
