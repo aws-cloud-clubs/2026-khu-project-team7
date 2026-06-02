@@ -40,6 +40,9 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     route = _route(event)
 
     try:
+        if route[0] == "OPTIONS":
+            return _json({}, status=204)
+
         if route == ("GET", "/health"):
             return _json({"ok": True, "service": "cloudshelf-api"})
 
@@ -419,6 +422,7 @@ def _json(payload: dict[str, Any], status: int = 200) -> dict[str, Any]:
             "Content-Type": "application/json",
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Headers": "Content-Type, Authorization, x-cloudshelf-user",
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         },
         "body": json.dumps(payload, ensure_ascii=False, default=_json_default),
     }

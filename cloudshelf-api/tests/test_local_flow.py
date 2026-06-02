@@ -245,6 +245,11 @@ class CloudShelfLocalFlowTest(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(payload["message"], "document upload has not completed")
 
+    def test_options_request_is_accepted(self):
+        status, payload = self.harness.request("OPTIONS", "/documents")
+        self.assertEqual(status, 204)
+        self.assertEqual(payload, {})
+
     def test_reprocessing_removes_stale_chunks(self):
         document_id = self.harness.upload("lecture.md", "클라우드컴퓨팅", FIXTURE.read_bytes() * 3)
         before = self._document_chunks(document_id)
