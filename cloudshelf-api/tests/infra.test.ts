@@ -77,6 +77,28 @@ template.hasResourceProperties("AWS::Lambda::EventSourceMapping", {
   FunctionResponseTypes: ["ReportBatchItemFailures"]
 });
 
+template.hasResourceProperties("AWS::IAM::Policy", {
+  PolicyDocument: {
+    Statement: Match.arrayWith([
+      Match.objectLike({
+        Action: "aws-marketplace:Subscribe",
+        Condition: {
+          StringEquals: {
+            "aws-marketplace:ProductId": "prod-ozonys2hmmpeu"
+          }
+        },
+        Effect: "Allow",
+        Resource: "*"
+      }),
+      Match.objectLike({
+        Action: ["aws-marketplace:Unsubscribe", "aws-marketplace:ViewSubscriptions"],
+        Effect: "Allow",
+        Resource: "*"
+      })
+    ])
+  }
+});
+
 template.hasResourceProperties("AWS::Budgets::Budget", {
   Budget: {
     BudgetLimit: {

@@ -158,6 +158,25 @@ export class CloudShelfStack extends Stack {
       })
     );
 
+    workerFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["aws-marketplace:Subscribe"],
+        conditions: {
+          StringEquals: {
+            "aws-marketplace:ProductId": "prod-ozonys2hmmpeu"
+          }
+        },
+        resources: ["*"]
+      })
+    );
+
+    workerFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["aws-marketplace:Unsubscribe", "aws-marketplace:ViewSubscriptions"],
+        resources: ["*"]
+      })
+    );
+
     const httpApi = new apigwv2.HttpApi(this, "HttpApi", {
       corsPreflight: {
         allowHeaders: ["Content-Type", "Authorization", "x-cloudshelf-user"],
