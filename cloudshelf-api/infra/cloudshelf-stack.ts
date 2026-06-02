@@ -19,6 +19,13 @@ export class CloudShelfStack extends Stack {
 
     const documentsBucket = new s3.Bucket(this, "DocumentsBucket", {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      cors: [
+        {
+          allowedHeaders: ["*"],
+          allowedMethods: [s3.HttpMethods.PUT],
+          allowedOrigins: ["*"]
+        }
+      ],
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       removalPolicy: RemovalPolicy.RETAIN
@@ -124,7 +131,7 @@ export class CloudShelfStack extends Stack {
 
     const httpApi = new apigwv2.HttpApi(this, "HttpApi", {
       corsPreflight: {
-        allowHeaders: ["Content-Type", "Authorization"],
+        allowHeaders: ["Content-Type", "Authorization", "x-cloudshelf-user"],
         allowMethods: [
           apigwv2.CorsHttpMethod.GET,
           apigwv2.CorsHttpMethod.POST,

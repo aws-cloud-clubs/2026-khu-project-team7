@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { ChangeEvent, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   ArrowLeft,
   BookOpen,
   CheckCircle2,
@@ -22,11 +23,13 @@ import {
   Sparkles,
   Upload
 } from "lucide-react";
+import { uploadDocument } from "../lib/cloudshelf-api";
 
 type FolderDocument = {
+  id: string;
   title: string;
   meta: string;
-  status: "ready" | "indexing";
+  status: "ready" | "indexing" | "failed";
 };
 
 type Conversation = {
@@ -38,45 +41,45 @@ type Conversation = {
   folderName?: string;
 };
 
-const folders: Array<{ name: string; documents: FolderDocument[] }> = [
+const initialFolders: Array<{ name: string; documents: FolderDocument[] }> = [
   {
     name: "클라우드컴퓨팅",
     documents: [
-      { title: "서버리스 AI Agent 강의자료", meta: "PDF · 읽는 중", status: "indexing" },
-      { title: "Lambda와 RDS 연결 패턴", meta: "PDF · 42 chunks", status: "ready" },
-      { title: "CloudWatch 비용 알람 정리", meta: "MD · 16 chunks", status: "ready" },
-      { title: "k6 부하 테스트 시나리오", meta: "TXT · 21 chunks", status: "ready" },
-      { title: "API Gateway와 SQS 설계", meta: "PDF · 28 chunks", status: "ready" },
-      { title: "AWS Budget 설정 캡처", meta: "PNG · 첨부됨", status: "ready" },
-      { title: "Bedrock RAG 발표 메모", meta: "MD · 읽는 중", status: "indexing" }
+      { id: "cloud-agent", title: "서버리스 AI Agent 강의자료", meta: "PDF · 읽는 중", status: "indexing" },
+      { id: "cloud-rds", title: "Lambda와 RDS 연결 패턴", meta: "PDF · 42 chunks", status: "ready" },
+      { id: "cloud-watch", title: "CloudWatch 비용 알람 정리", meta: "MD · 16 chunks", status: "ready" },
+      { id: "cloud-k6", title: "k6 부하 테스트 시나리오", meta: "TXT · 21 chunks", status: "ready" },
+      { id: "cloud-sqs", title: "API Gateway와 SQS 설계", meta: "PDF · 28 chunks", status: "ready" },
+      { id: "cloud-budget", title: "AWS Budget 설정 캡처", meta: "PNG · 첨부됨", status: "ready" },
+      { id: "cloud-bedrock", title: "Bedrock RAG 발표 메모", meta: "MD · 읽는 중", status: "indexing" }
     ]
   },
   {
     name: "데이터베이스",
     documents: [
-      { title: "Spring HikariCP 실습 메모", meta: "MD · 14 chunks", status: "ready" },
-      { title: "정규화와 트랜잭션 정리", meta: "TXT · 23 chunks", status: "ready" },
-      { title: "인덱스 실행 계획 과제", meta: "PDF · 35 chunks", status: "ready" },
-      { title: "락과 격리수준 강의자료", meta: "PDF · 읽는 중", status: "indexing" },
-      { title: "NoSQL 비교표", meta: "XLSX · 8 chunks", status: "ready" }
+      { id: "db-hikari", title: "Spring HikariCP 실습 메모", meta: "MD · 14 chunks", status: "ready" },
+      { id: "db-normalization", title: "정규화와 트랜잭션 정리", meta: "TXT · 23 chunks", status: "ready" },
+      { id: "db-index", title: "인덱스 실행 계획 과제", meta: "PDF · 35 chunks", status: "ready" },
+      { id: "db-lock", title: "락과 격리수준 강의자료", meta: "PDF · 읽는 중", status: "indexing" },
+      { id: "db-nosql", title: "NoSQL 비교표", meta: "XLSX · 8 chunks", status: "ready" }
     ]
   },
   {
     name: "운영체제",
     documents: [
-      { title: "프로세스와 스레드", meta: "PDF · 31 chunks", status: "ready" },
-      { title: "메모리 관리 복습", meta: "PDF · 읽는 중", status: "indexing" },
-      { title: "스케줄링 알고리즘 표", meta: "MD · 12 chunks", status: "ready" },
-      { title: "파일 시스템 발표자료", meta: "PPT · 19 chunks", status: "ready" }
+      { id: "os-process", title: "프로세스와 스레드", meta: "PDF · 31 chunks", status: "ready" },
+      { id: "os-memory", title: "메모리 관리 복습", meta: "PDF · 읽는 중", status: "indexing" },
+      { id: "os-schedule", title: "스케줄링 알고리즘 표", meta: "MD · 12 chunks", status: "ready" },
+      { id: "os-filesystem", title: "파일 시스템 발표자료", meta: "PPT · 19 chunks", status: "ready" }
     ]
   },
   {
     name: "AI Agent 세미나",
     documents: [
-      { title: "Agent Loop in Nutshell", meta: "PDF · 17 chunks", status: "ready" },
-      { title: "MacMini 없는 서버리스 에이전트", meta: "PDF · 읽는 중", status: "indexing" },
-      { title: "Webhook과 Queue 비교", meta: "MD · 9 chunks", status: "ready" },
-      { title: "serverless-agent 레포 메모", meta: "MD · 11 chunks", status: "ready" }
+      { id: "agent-loop", title: "Agent Loop in Nutshell", meta: "PDF · 17 chunks", status: "ready" },
+      { id: "agent-macmini", title: "MacMini 없는 서버리스 에이전트", meta: "PDF · 읽는 중", status: "indexing" },
+      { id: "agent-queue", title: "Webhook과 Queue 비교", meta: "MD · 9 chunks", status: "ready" },
+      { id: "agent-repo", title: "serverless-agent 레포 메모", meta: "MD · 11 chunks", status: "ready" }
     ]
   }
 ];
@@ -128,9 +131,11 @@ const quickPrompts = [
 ];
 
 export default function Home() {
-  const [selectedFolderName, setSelectedFolderName] = useState(folders[0].name);
+  const [folderItems, setFolderItems] = useState(initialFolders);
+  const [selectedFolderName, setSelectedFolderName] = useState(initialFolders[0].name);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
-  const selectedFolder = folders.find((folder) => folder.name === selectedFolderName) ?? folders[0];
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const selectedFolder = folderItems.find((folder) => folder.name === selectedFolderName) ?? folderItems[0];
 
   const visibleConversations = useMemo(() => {
     return [...conversations].sort((left, right) => {
@@ -151,6 +156,67 @@ export default function Home() {
     activeConversation?.scope === "general" || isNewGeneral
       ? "일반 대화"
       : activeConversation?.folderName ?? selectedFolder.name;
+
+  function updateDocument(folderName: string, documentId: string, update: Partial<FolderDocument>) {
+    setFolderItems((currentFolders) =>
+      currentFolders.map((folder) =>
+        folder.name === folderName
+          ? {
+              ...folder,
+              documents: folder.documents.map((document) =>
+                document.id === documentId ? { ...document, ...update } : document
+              )
+            }
+          : folder
+      )
+    );
+  }
+
+  async function processFiles(files: File[]) {
+    const folderName = selectedFolder.name;
+
+    await Promise.all(
+      files.map(async (file) => {
+        const documentId = `upload-${crypto.randomUUID()}`;
+        const type = file.name.split(".").pop()?.toUpperCase() || "FILE";
+        const document: FolderDocument = {
+          id: documentId,
+          meta: `${type} · 업로드 준비 중`,
+          status: "indexing",
+          title: file.name
+        };
+
+        setFolderItems((currentFolders) =>
+          currentFolders.map((folder) =>
+            folder.name === folderName ? { ...folder, documents: [document, ...folder.documents] } : folder
+          )
+        );
+
+        try {
+          const result = await uploadDocument(file, folderName, (progress) => {
+            updateDocument(folderName, documentId, { meta: `${type} · ${progress.message}` });
+          });
+          updateDocument(folderName, documentId, {
+            meta: `${type} · ${result.chunkCount} chunks`,
+            status: "ready"
+          });
+        } catch {
+          updateDocument(folderName, documentId, {
+            meta: `${type} · 업로드 실패`,
+            status: "failed"
+          });
+        }
+      })
+    );
+  }
+
+  function handleFileSelection(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (files.length) {
+      void processFiles(files);
+    }
+  }
 
   return (
     <main className="app-shell">
@@ -187,7 +253,7 @@ export default function Home() {
           </div>
 
           <div className="folder-list">
-            {folders.map((folder) => (
+            {folderItems.map((folder) => (
               <button
                 className={folder.name === selectedFolder.name ? "folder active" : "folder"}
                 key={folder.name}
@@ -212,7 +278,7 @@ export default function Home() {
 
           <div className="document-list">
             {selectedFolder.documents.map((document) => (
-              <button className="document-item" key={document.title} type="button">
+              <button className="document-item" key={document.id} type="button">
                 <FileText size={15} aria-hidden="true" />
                 <span>
                   <strong>{document.title}</strong>
@@ -220,6 +286,8 @@ export default function Home() {
                 </span>
                 {document.status === "ready" ? (
                   <CheckCircle2 className="ready-icon" size={14} aria-hidden="true" />
+                ) : document.status === "failed" ? (
+                  <AlertCircle className="failed-icon" size={14} aria-hidden="true" />
                 ) : (
                   <Clock className="indexing-icon" size={14} aria-hidden="true" />
                 )}
@@ -229,13 +297,21 @@ export default function Home() {
         </section>
 
         <section className="upload-panel" aria-labelledby="upload-title">
+          <input
+            ref={uploadInputRef}
+            accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
+            className="file-input"
+            multiple
+            onChange={handleFileSelection}
+            type="file"
+          />
           <div>
             <span id="upload-title">{selectedFolder.name}</span>
             <strong>이 폴더에 자료 추가</strong>
           </div>
-          <button className="upload-drop" type="button">
+          <button className="upload-drop" onClick={() => uploadInputRef.current?.click()} type="button">
             <Upload size={16} aria-hidden="true" />
-            <span>PDF, PPT, 노트 업로드</span>
+            <span>PDF, TXT, MD 업로드</span>
           </button>
         </section>
       </aside>
@@ -325,14 +401,19 @@ export default function Home() {
                   <Search size={14} aria-hidden="true" />
                   {threadScope === "일반 대화" ? "전체 자료에서 검색" : `${threadScope}에서 검색`}
                 </button>
-                <button type="button">
+                <button onClick={() => uploadInputRef.current?.click()} type="button">
                   <FilePlus2 size={14} aria-hidden="true" />
                   자료 첨부
                 </button>
               </div>
 
               <form className="composer">
-                <button className="composer-icon" type="button" title="파일 첨부">
+                <button
+                  className="composer-icon"
+                  onClick={() => uploadInputRef.current?.click()}
+                  type="button"
+                  title="파일 첨부"
+                >
                   <Paperclip size={18} aria-hidden="true" />
                 </button>
                 <textarea

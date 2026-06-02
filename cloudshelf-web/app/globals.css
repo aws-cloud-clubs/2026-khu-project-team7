@@ -277,6 +277,14 @@ h1 {
   color: var(--amber);
 }
 
+.failed-icon {
+  color: #b42318;
+}
+
+.file-input {
+  display: none;
+}
+
 .chat-shell {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;

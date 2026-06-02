@@ -340,7 +340,7 @@ def _json(payload: dict[str, Any], status: int = 200) -> dict[str, Any]:
         "headers": {
             "Content-Type": "application/json",
             "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Headers": "Content-Type, Authorization",
+            "Access-Control-Allow-Headers": "Content-Type, Authorization, x-cloudshelf-user",
         },
         "body": json.dumps(payload, ensure_ascii=False, default=_json_default),
     }
