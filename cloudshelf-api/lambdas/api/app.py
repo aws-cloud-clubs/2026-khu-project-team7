@@ -43,7 +43,7 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
 
         if route[0] == "GET" and route[1].startswith("/jobs/"):
             job_id = route[1].split("/")[2]
-            return _json({"job": _get_job(_user_id(event), job_id)})
+            return _json({"job": _get_job_with_events(_user_id(event), job_id)})
 
         if route == ("GET", "/search"):
             query = (event.get("queryStringParameters") or {}).get("q", "")
@@ -162,6 +162,13 @@ def _enqueue_document_job(user_id: str, document_id: str) -> dict[str, Any]:
             }
         ),
     )
+    _emit_job_event(
+        user_id,
+        job_id,
+        "job.queued",
+        "문서 인덱싱 작업이 대기열에 들어갔습니다.",
+        {"documentId": document_id},
+    )
     _set_document_status(user_id, document_id, "QUEUED")
     return {"jobId": job_id, "status": "QUEUED"}
 
@@ -176,6 +183,23 @@ def _get_job(user_id: str, job_id: str) -> dict[str, Any] | None:
     response = table.get_item(Key={"pk": f"USER#{user_id}", "sk": f"JOB#{job_id}"})
     item = response.get("Item")
     return _clean_item(item) if item else None
+
+
+def _get_job_with_events(user_id: str, job_id: str) -> dict[str, Any] | None:
+    job = _get_job(user_id, job_id)
+    if not job:
+        return None
+    job["events"] = _list_job_events(user_id, job_id)
+    return job
+
+
+def _list_job_events(user_id: str, job_id: str) -> list[dict[str, Any]]:
+    response = table.query(
+        KeyConditionExpression="pk = :pk AND begins_with(sk, :sk)",
+        ExpressionAttributeValues={":pk": f"USER#{user_id}", ":sk": f"EVENT#{job_id}#"},
+        ScanIndexForward=True,
+    )
+    return [_clean_item(item) for item in response.get("Items", [])]
 
 
 def _search_chunks(user_id: str, query: str) -> list[dict[str, Any]]:
@@ -236,6 +260,13 @@ def _enqueue_question_job(user_id: str, body: dict[str, Any]) -> dict[str, Any]:
             {"jobId": job_id, "jobType": "QUESTION_ANSWER", "userId": user_id, "question": question}
         ),
     )
+    _emit_job_event(
+        user_id,
+        job_id,
+        "job.queued",
+        "질문 답변 작업이 대기열에 들어갔습니다.",
+        {"questionPreview": question[:120]},
+    )
     return {"jobId": job_id, "status": "QUEUED"}
 
 
@@ -281,6 +312,28 @@ def _set_document_status(user_id: str, document_id: str, status: str) -> None:
     )
 
 
+def _emit_job_event(
+    user_id: str,
+    job_id: str,
+    event_name: str,
+    message: str,
+    payload: dict[str, Any] | None = None,
+) -> None:
+    created_at = _now_ms()
+    item = {
+        "pk": f"USER#{user_id}",
+        "sk": f"EVENT#{job_id}#{created_at}#{uuid.uuid4().hex[:6]}",
+        "type": "JOB_EVENT",
+        "jobId": job_id,
+        "eventName": event_name,
+        "message": message,
+        "payload": payload or {},
+        "createdAt": created_at,
+    }
+    table.put_item(Item=item)
+    _log(event_name, {"userId": user_id, "jobId": job_id, **(payload or {})})
+
+
 def _json(payload: dict[str, Any], status: int = 200) -> dict[str, Any]:
     return {
         "statusCode": status,
@@ -307,6 +360,9 @@ def _now() -> int:
     return int(time.time())
 
 
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
 def _log(event_name: str, payload: dict[str, Any]) -> None:
     print(json.dumps({"event": event_name, **payload}, ensure_ascii=False, default=str))
-

@@ -4,6 +4,7 @@ import math
 import os
 import re
 import time
+import uuid
 from decimal import Decimal
 from typing import Any
 
@@ -30,7 +31,8 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
         job_id = message["jobId"]
 
         try:
-            _set_job_status(user_id, job_id, "PROCESSING")
+            _set_job_status(user_id, job_id, "PROCESSING", {"phase": "STARTED"})
+            _emit_job_event(user_id, job_id, "job.started", "Worker Lambda가 작업을 시작했습니다.", {"jobType": job_type})
             if job_type == "DOCUMENT_INGEST":
                 _ingest_document(message)
             elif job_type == "QUESTION_ANSWER":
@@ -38,8 +40,10 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
             else:
                 raise ValueError(f"Unsupported job type: {job_type}")
             _set_job_status(user_id, job_id, "DONE")
+            _emit_job_event(user_id, job_id, "job.done", "작업이 완료되었습니다.", {"jobType": job_type})
         except Exception as exc:
             _set_job_status(user_id, job_id, "FAILED", {"error": str(exc)})
+            _emit_job_event(user_id, job_id, "job.failed", "작업 처리 중 오류가 발생했습니다.", {"error": str(exc)})
             _log("worker.error", {"jobId": job_id, "jobType": job_type, "error": str(exc)})
             raise
 
@@ -48,34 +52,60 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
 
 def _ingest_document(message: dict[str, Any]) -> None:
     user_id = message["userId"]
+    job_id = message["jobId"]
     document_id = message["documentId"]
     object_key = message["objectKey"]
     document = _get_document(user_id, document_id)
     title = document.get("title", object_key.split("/")[-1])
 
     _set_document_status(user_id, document_id, "PROCESSING")
+    _set_job_status(user_id, job_id, "PROCESSING", {"phase": "FETCHING_DOCUMENT"})
+    _emit_job_event(
+        user_id,
+        job_id,
+        "document.fetching",
+        "S3에서 원본 문서를 읽고 있습니다.",
+        {"documentId": document_id, "objectKey": object_key},
+    )
     obj = s3.get_object(Bucket=BUCKET, Key=object_key)
     raw = obj["Body"].read()
+    _set_job_status(user_id, job_id, "PROCESSING", {"phase": "EXTRACTING_TEXT"})
     text = _extract_text(raw, title)
     chunks = _chunk_text(text)
+    _emit_job_event(
+        user_id,
+        job_id,
+        "document.extracted",
+        "문서 텍스트를 chunk로 나누었습니다.",
+        {"documentId": document_id, "chunkCount": len(chunks)},
+    )
 
+    _set_job_status(user_id, job_id, "PROCESSING", {"phase": "EMBEDDING_CHUNKS"})
     for index, chunk in enumerate(chunks):
-      chunk_id = f"chunk-{index:04d}"
-      embedding = _embed_text(chunk)
-      table.put_item(
-          Item={
-              "pk": f"USER#{user_id}",
-              "sk": f"CHUNK#{document_id}#{chunk_id}",
-              "type": "CHUNK",
-              "userId": user_id,
-              "documentId": document_id,
-              "chunkId": chunk_id,
-              "title": title,
-              "text": chunk,
-              "embedding": [_decimal(value) for value in embedding],
-              "createdAt": _now(),
-          }
-      )
+        chunk_id = f"chunk-{index:04d}"
+        embedding = _embed_text(chunk)
+        table.put_item(
+            Item={
+                "pk": f"USER#{user_id}",
+                "sk": f"CHUNK#{document_id}#{chunk_id}",
+                "type": "CHUNK",
+                "userId": user_id,
+                "documentId": document_id,
+                "chunkId": chunk_id,
+                "title": title,
+                "text": chunk,
+                "embedding": [_decimal(value) for value in embedding],
+                "createdAt": _now(),
+            }
+        )
+
+    _emit_job_event(
+        user_id,
+        job_id,
+        "document.embedded",
+        "모든 chunk embedding을 저장했습니다.",
+        {"documentId": document_id, "chunkCount": len(chunks)},
+    )
 
     table.update_item(
         Key={"pk": f"USER#{user_id}", "sk": f"DOC#{document_id}"},
@@ -94,9 +124,26 @@ def _answer_question(message: dict[str, Any]) -> None:
     user_id = message["userId"]
     job_id = message["jobId"]
     question = message["question"]
+    _set_job_status(user_id, job_id, "PROCESSING", {"phase": "LOADING_MEMORY"})
     chunks = _load_chunks(user_id)
+    _emit_job_event(
+        user_id,
+        job_id,
+        "question.memory_loaded",
+        "사용자 도서관의 chunk 기억을 불러왔습니다.",
+        {"chunkCount": len(chunks)},
+    )
+    _set_job_status(user_id, job_id, "PROCESSING", {"phase": "RETRIEVING_SOURCES"})
     query_embedding = _embed_text(question)
     ranked = _rank_chunks(query_embedding, chunks)[:5]
+    _emit_job_event(
+        user_id,
+        job_id,
+        "question.sources_ranked",
+        "질문과 가까운 근거 chunk를 찾았습니다.",
+        {"sourceCount": len(ranked)},
+    )
+    _set_job_status(user_id, job_id, "PROCESSING", {"phase": "GENERATING_ANSWER"})
     answer = _generate_answer(question, ranked)
 
     table.update_item(
@@ -280,6 +327,28 @@ def _set_job_status(user_id: str, job_id: str, status: str, extra: dict[str, Any
     )
 
 
+def _emit_job_event(
+    user_id: str,
+    job_id: str,
+    event_name: str,
+    message: str,
+    payload: dict[str, Any] | None = None,
+) -> None:
+    created_at = _now_ms()
+    item = {
+        "pk": f"USER#{user_id}",
+        "sk": f"EVENT#{job_id}#{created_at}#{uuid.uuid4().hex[:6]}",
+        "type": "JOB_EVENT",
+        "jobId": job_id,
+        "eventName": event_name,
+        "message": message,
+        "payload": payload or {},
+        "createdAt": created_at,
+    }
+    table.put_item(Item=item)
+    _log(event_name, {"userId": user_id, "jobId": job_id, **(payload or {})})
+
+
 def _decimal(value: float) -> Decimal:
     return Decimal(str(round(value, 8)))
 
@@ -288,6 +357,9 @@ def _now() -> int:
     return int(time.time())
 
 
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
 def _log(event_name: str, payload: dict[str, Any]) -> None:
     print(json.dumps({"event": event_name, **payload}, ensure_ascii=False, default=str))
-
