@@ -34,6 +34,16 @@ template.hasResourceProperties("AWS::DynamoDB::Table", {
   }
 });
 
+template.hasResource("AWS::S3::Bucket", {
+  DeletionPolicy: "Delete",
+  UpdateReplacePolicy: "Delete"
+});
+
+template.hasResource("AWS::DynamoDB::Table", {
+  DeletionPolicy: "Delete",
+  UpdateReplacePolicy: "Delete"
+});
+
 template.hasResourceProperties(
   "AWS::SQS::Queue",
   Match.objectLike({
@@ -84,6 +94,7 @@ assert.ok(outputs.ApiUrl, "ApiUrl output is required");
 assert.ok(outputs.DocumentsBucketName, "DocumentsBucketName output is required");
 assert.ok(outputs.AgentQueueName, "AgentQueueName output is required");
 assert.ok(outputs.AgentDeadLetterQueueName, "AgentDeadLetterQueueName output is required");
+assert.deepEqual(outputs.DataRetentionMode, { Value: "destroy" });
 
 const notifiedApp = new cdk.App({
   context: {
@@ -112,5 +123,22 @@ notifiedTemplate.hasResourceProperties("AWS::Budgets::Budget", {
     })
   ])
 });
+
+const retainedApp = new cdk.App({
+  context: {
+    bundlePythonDeps: "false",
+    retainData: "true"
+  }
+});
+const retainedTemplate = Template.fromStack(new CloudShelfStack(retainedApp, "CloudShelfRetainedDataTest"));
+retainedTemplate.hasResource("AWS::S3::Bucket", {
+  DeletionPolicy: "Retain",
+  UpdateReplacePolicy: "Retain"
+});
+retainedTemplate.hasResource("AWS::DynamoDB::Table", {
+  DeletionPolicy: "Retain",
+  UpdateReplacePolicy: "Retain"
+});
+assert.deepEqual(retainedTemplate.findOutputs("*").DataRetentionMode, { Value: "retain" });
 
 console.log("CloudShelf CDK assertions passed");

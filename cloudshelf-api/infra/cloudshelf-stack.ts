@@ -18,7 +18,10 @@ export class CloudShelfStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
 
+    const retainData = this.node.tryGetContext("retainData") === "true";
+
     const documentsBucket = new s3.Bucket(this, "DocumentsBucket", {
+      autoDeleteObjects: !retainData,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       cors: [
         {
@@ -29,7 +32,7 @@ export class CloudShelfStack extends Stack {
       ],
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
-      removalPolicy: RemovalPolicy.RETAIN
+      removalPolicy: retainData ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY
     });
 
     const libraryTable = new dynamodb.Table(this, "LibraryTable", {
@@ -39,7 +42,7 @@ export class CloudShelfStack extends Stack {
       pointInTimeRecoverySpecification: {
         pointInTimeRecoveryEnabled: true
       },
-      removalPolicy: RemovalPolicy.RETAIN
+      removalPolicy: retainData ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY
     });
 
     const deadLetterQueue = new sqs.Queue(this, "AgentDeadLetterQueue", {
@@ -286,6 +289,10 @@ export class CloudShelfStack extends Stack {
 
     new cdk.CfnOutput(this, "AgentDeadLetterQueueName", {
       value: deadLetterQueue.queueName
+    });
+
+    new cdk.CfnOutput(this, "DataRetentionMode", {
+      value: retainData ? "retain" : "destroy"
     });
   }
 }

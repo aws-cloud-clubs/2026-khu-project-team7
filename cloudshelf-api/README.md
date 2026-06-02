@@ -35,6 +35,19 @@ npm run deploy -- -c budgetEmail=you@example.com
 
 Docker Desktop must be running during deployment so CDK can bundle `pypdf`.
 
+## MVP teardown
+
+The default stack is ephemeral. When the MVP operation period ends, remove the
+application stack, uploaded S3 objects, and DynamoDB rows with one command:
+
+```bash
+npm run teardown
+```
+
+Deploy with `-c retainData=true` only when S3 documents and DynamoDB rows must
+survive stack deletion. The shared CDK bootstrap stack and a Vercel frontend
+deployment are managed separately.
+
 ## Backend Contract
 
 See [docs/backend-spec.md](docs/backend-spec.md) for the architecture diagram,

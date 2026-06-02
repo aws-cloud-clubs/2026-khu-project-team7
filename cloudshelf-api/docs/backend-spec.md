@@ -166,6 +166,7 @@ All records use `pk = USER#{userId}`.
 | SQS retries before DLQ | `3` |
 | Worker reserved concurrency | `20` |
 | Monthly AWS budget | `$10` |
+| Default data removal policy | S3 and DynamoDB deleted with the app stack |
 
 A text-based 300-page PDF can work if it stays within the byte, chunk, and
 15-minute limits. Scanned PDFs need OCR and are rejected when text extraction
@@ -196,6 +197,30 @@ The CDK stack creates:
 
 Pass `-c budgetEmail=you@example.com` during deployment to receive
 notifications at 50 percent actual spend and 80 percent forecasted spend.
+
+## MVP Teardown
+
+The default deployment is ephemeral. End the MVP operation period and remove
+the application stack, uploaded S3 objects, and DynamoDB rows with one command:
+
+```bash
+npm run teardown
+```
+
+The S3 bucket uses automatic object deletion and both the S3 bucket and
+DynamoDB table use the CDK `DESTROY` removal policy by default. The shared CDK
+bootstrap stack is intentionally not removed by this command.
+
+Deploy with `-c retainData=true` only when documents and rows must survive app
+stack deletion:
+
+```bash
+npm run deploy -- -c budgetEmail=you@example.com -c retainData=true
+```
+
+Resources retained in that mode must be removed manually when they are no
+longer needed. A Vercel frontend deployment is also managed separately from the
+AWS app stack.
 
 ## Local Verification
 

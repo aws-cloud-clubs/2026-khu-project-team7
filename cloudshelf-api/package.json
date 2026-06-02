@@ -11,7 +11,8 @@
     "test:lambda": "python3 -m unittest discover -s tests -p 'test_*.py' -v",
     "verify": "npm run build && npm test && npm run synth && python3 -m py_compile lambdas/api/app.py lambdas/worker/app.py scripts/smoke_test.py tests/test_local_flow.py",
     "deploy": "cdk deploy -c bundlePythonDeps=true",
-    "destroy": "cdk destroy"
+    "destroy": "cdk destroy",
+    "teardown": "cdk destroy --force"
   },
   "dependencies": {
     "aws-cdk-lib": "^2.150.0",
