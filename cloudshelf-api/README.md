@@ -16,8 +16,7 @@ Serverless backend for CloudShelf.
 
 ```bash
 npm install
-npm run build
-npm run synth
+npm run verify
 ```
 
 By default, `cdk synth` skips Docker-based Python dependency bundling so the stack can be synthesized on machines without Docker. To include `pypdf` in the worker Lambda package during deploy, run:
@@ -25,6 +24,29 @@ By default, `cdk synth` skips Docker-based Python dependency bundling so the sta
 ```bash
 npm run cdk -- synth -c bundlePythonDeps=true
 npm run cdk -- deploy -c bundlePythonDeps=true
+```
+
+`npm run deploy` includes the Python dependency bundle automatically. Add a
+budget notification email when deploying:
+
+```bash
+npm run deploy -- -c budgetEmail=you@example.com
+```
+
+Docker Desktop must be running during deployment so CDK can bundle `pypdf`.
+
+## Backend Contract
+
+See [docs/backend-spec.md](docs/backend-spec.md) for the architecture diagram,
+API contract, DynamoDB row model, failure behavior, operational limits, and
+post-deployment smoke-test boundary.
+
+After deployment, run the real AWS smoke test once:
+
+```bash
+python3 scripts/smoke_test.py \
+  --api-url https://example.execute-api.ap-northeast-2.amazonaws.com \
+  --file tests/fixtures/cloud_computing.md
 ```
 
 ## Runtime Flow

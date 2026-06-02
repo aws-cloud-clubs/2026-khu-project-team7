@@ -1,0 +1,88 @@
+import { strict as assert } from "node:assert";
+import * as cdk from "aws-cdk-lib";
+import { Match, Template } from "aws-cdk-lib/assertions";
+import { CloudShelfStack } from "../infra/cloudshelf-stack";
+
+const app = new cdk.App({
+  context: {
+    bundlePythonDeps: "false"
+  }
+});
+const stack = new CloudShelfStack(app, "CloudShelfInfraTest");
+const template = Template.fromStack(stack);
+
+template.resourceCountIs("AWS::SQS::Queue", 2);
+template.resourceCountIs("AWS::CloudWatch::Alarm", 4);
+template.resourceCountIs("AWS::Budgets::Budget", 1);
+
+template.hasResourceProperties("AWS::S3::Bucket", {
+  CorsConfiguration: {
+    CorsRules: [
+      {
+        AllowedHeaders: ["*"],
+        AllowedMethods: ["PUT"],
+        AllowedOrigins: ["*"]
+      }
+    ]
+  }
+});
+
+template.hasResourceProperties("AWS::DynamoDB::Table", {
+  BillingMode: "PAY_PER_REQUEST",
+  PointInTimeRecoverySpecification: {
+    PointInTimeRecoveryEnabled: true
+  }
+});
+
+template.hasResourceProperties(
+  "AWS::SQS::Queue",
+  Match.objectLike({
+    RedrivePolicy: Match.objectLike({
+      maxReceiveCount: 3
+    }),
+    VisibilityTimeout: 960
+  })
+);
+
+template.hasResourceProperties(
+  "AWS::Lambda::Function",
+  Match.objectLike({
+    Environment: {
+      Variables: Match.objectLike({
+        ALLOW_LOCAL_MODEL_FALLBACK: "false",
+        MAX_DOCUMENT_BYTES: "20971520",
+        MAX_DOCUMENT_CHUNKS: "800",
+        MAX_LIBRARY_CHUNKS: "3000",
+        USE_BEDROCK: "true"
+      })
+    },
+    FunctionName: "cloudshelf-worker",
+    ReservedConcurrentExecutions: 20,
+    Timeout: 900
+  })
+);
+
+template.hasResourceProperties("AWS::Lambda::EventSourceMapping", {
+  BatchSize: 1,
+  FunctionResponseTypes: ["ReportBatchItemFailures"]
+});
+
+template.hasResourceProperties("AWS::Budgets::Budget", {
+  Budget: {
+    BudgetLimit: {
+      Amount: 30,
+      Unit: "USD"
+    },
+    BudgetName: "CloudShelf-MVP-Monthly",
+    BudgetType: "COST",
+    TimeUnit: "MONTHLY"
+  }
+});
+
+const outputs = template.findOutputs("*");
+assert.ok(outputs.ApiUrl, "ApiUrl output is required");
+assert.ok(outputs.DocumentsBucketName, "DocumentsBucketName output is required");
+assert.ok(outputs.AgentQueueName, "AgentQueueName output is required");
+assert.ok(outputs.AgentDeadLetterQueueName, "AgentDeadLetterQueueName output is required");
+
+console.log("CloudShelf CDK assertions passed");

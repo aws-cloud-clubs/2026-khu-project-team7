@@ -6,7 +6,11 @@
     "build": "tsc",
     "cdk": "cdk",
     "synth": "cdk synth",
-    "deploy": "cdk deploy",
+    "test": "npm run test:lambda && npm run test:infra",
+    "test:infra": "node -r ts-node/register tests/infra.test.ts",
+    "test:lambda": "python3 -m unittest discover -s tests -p 'test_*.py' -v",
+    "verify": "npm run build && npm test && npm run synth && python3 -m py_compile lambdas/api/app.py lambdas/worker/app.py scripts/smoke_test.py tests/test_local_flow.py",
+    "deploy": "cdk deploy -c bundlePythonDeps=true",
     "destroy": "cdk destroy"
   },
   "dependencies": {
@@ -20,4 +24,3 @@
     "typescript": "^5.5.3"
   }
 }
-
