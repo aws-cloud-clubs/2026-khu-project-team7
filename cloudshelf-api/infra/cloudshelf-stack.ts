@@ -162,7 +162,7 @@ export class CloudShelfStack extends Stack {
       new iam.PolicyStatement({
         actions: ["aws-marketplace:Subscribe"],
         conditions: {
-          StringEquals: {
+          "ForAnyValue:StringEquals": {
             "aws-marketplace:ProductId": "prod-ozonys2hmmpeu"
           }
         },

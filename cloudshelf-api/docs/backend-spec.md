@@ -45,10 +45,11 @@ in-region availability in `ap-northeast-2`:
 - [Claude 3 Haiku](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-3-haiku.html)
 
 The Worker role can complete the account's first Claude 3 Haiku activation.
-Its `aws-marketplace:Subscribe` permission is restricted to the Haiku product
-ID `prod-ozonys2hmmpeu`; the required subscription lookup and unsubscribe
-permissions remain account-scoped because AWS Marketplace does not support the
-same product condition for those actions.
+Its `aws-marketplace:Subscribe` permission is restricted with
+`ForAnyValue:StringEquals` to the Haiku product ID `prod-ozonys2hmmpeu`; the
+required subscription lookup and unsubscribe permissions remain account-scoped
+because AWS Marketplace does not support the same product condition for those
+actions.
 
 ## Runtime Flows
 

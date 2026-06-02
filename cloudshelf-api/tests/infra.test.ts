@@ -83,7 +83,7 @@ template.hasResourceProperties("AWS::IAM::Policy", {
       Match.objectLike({
         Action: "aws-marketplace:Subscribe",
         Condition: {
-          StringEquals: {
+          "ForAnyValue:StringEquals": {
             "aws-marketplace:ProductId": "prod-ozonys2hmmpeu"
           }
         },
