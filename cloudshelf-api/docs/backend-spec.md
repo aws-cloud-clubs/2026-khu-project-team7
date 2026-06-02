@@ -165,7 +165,7 @@ All records use `pk = USER#{userId}`.
 | SQS visibility timeout | `16 minutes` |
 | SQS retries before DLQ | `3` |
 | Worker reserved concurrency | `20` |
-| Monthly AWS budget | `$30` |
+| Monthly AWS budget | `$10` |
 
 A text-based 300-page PDF can work if it stays within the byte, chunk, and
 15-minute limits. Scanned PDFs need OCR and are rejected when text extraction
@@ -192,10 +192,10 @@ The CDK stack creates:
   oldest message age, Worker errors, and DLQ count
 - Alarms for API errors, Worker errors, queue age over five minutes, and DLQ
   messages
-- Monthly `$30` AWS Budget
+- Monthly `$10` AWS Budget
 
-Pass `-c budgetEmail=you@example.com` during deployment to receive the
-forecasted 80 percent budget notification.
+Pass `-c budgetEmail=you@example.com` during deployment to receive
+notifications at 50 percent actual spend and 80 percent forecasted spend.
 
 ## Local Verification
 

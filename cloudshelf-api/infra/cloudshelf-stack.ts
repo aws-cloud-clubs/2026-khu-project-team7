@@ -231,7 +231,7 @@ export class CloudShelfStack extends Stack {
     new budgets.CfnBudget(this, "MonthlyCostBudget", {
       budget: {
         budgetLimit: {
-          amount: 30,
+          amount: 10,
           unit: "USD"
         },
         budgetName: "CloudShelf-MVP-Monthly",
@@ -240,6 +240,20 @@ export class CloudShelfStack extends Stack {
       },
       notificationsWithSubscribers: budgetEmail
         ? [
+            {
+              notification: {
+                comparisonOperator: "GREATER_THAN",
+                notificationType: "ACTUAL",
+                threshold: 50,
+                thresholdType: "PERCENTAGE"
+              },
+              subscribers: [
+                {
+                  address: budgetEmail,
+                  subscriptionType: "EMAIL"
+                }
+              ]
+            },
             {
               notification: {
                 comparisonOperator: "GREATER_THAN",

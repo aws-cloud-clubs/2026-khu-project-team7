@@ -70,7 +70,7 @@ template.hasResourceProperties("AWS::Lambda::EventSourceMapping", {
 template.hasResourceProperties("AWS::Budgets::Budget", {
   Budget: {
     BudgetLimit: {
-      Amount: 30,
+      Amount: 10,
       Unit: "USD"
     },
     BudgetName: "CloudShelf-MVP-Monthly",
@@ -84,5 +84,33 @@ assert.ok(outputs.ApiUrl, "ApiUrl output is required");
 assert.ok(outputs.DocumentsBucketName, "DocumentsBucketName output is required");
 assert.ok(outputs.AgentQueueName, "AgentQueueName output is required");
 assert.ok(outputs.AgentDeadLetterQueueName, "AgentDeadLetterQueueName output is required");
+
+const notifiedApp = new cdk.App({
+  context: {
+    budgetEmail: "alerts@example.com",
+    bundlePythonDeps: "false"
+  }
+});
+const notifiedTemplate = Template.fromStack(new CloudShelfStack(notifiedApp, "CloudShelfBudgetNotificationTest"));
+notifiedTemplate.hasResourceProperties("AWS::Budgets::Budget", {
+  NotificationsWithSubscribers: Match.arrayWith([
+    Match.objectLike({
+      Notification: {
+        ComparisonOperator: "GREATER_THAN",
+        NotificationType: "ACTUAL",
+        Threshold: 50,
+        ThresholdType: "PERCENTAGE"
+      }
+    }),
+    Match.objectLike({
+      Notification: {
+        ComparisonOperator: "GREATER_THAN",
+        NotificationType: "FORECASTED",
+        Threshold: 80,
+        ThresholdType: "PERCENTAGE"
+      }
+    })
+  ])
+});
 
 console.log("CloudShelf CDK assertions passed");
