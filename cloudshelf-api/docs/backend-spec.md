@@ -164,7 +164,7 @@ All records use `pk = USER#{userId}`.
 | Worker Lambda timeout | `15 minutes` |
 | SQS visibility timeout | `16 minutes` |
 | SQS retries before DLQ | `3` |
-| Worker reserved concurrency | `20` |
+| Worker reserved concurrency | Account-managed by default |
 | Monthly AWS budget | `$10` |
 | Default data removal policy | S3 and DynamoDB deleted with the app stack |
 
@@ -221,6 +221,11 @@ npm run deploy -- -c budgetEmail=you@example.com -c retainData=true
 Resources retained in that mode must be removed manually when they are no
 longer needed. A Vercel frontend deployment is also managed separately from the
 AWS app stack.
+
+The Worker uses the account concurrency pool by default so a new AWS account
+with a low Lambda quota can deploy successfully. After raising the quota, add
+`-c workerReservedConcurrency=20` only when a dedicated Worker reservation is
+needed.
 
 ## Local Verification
 

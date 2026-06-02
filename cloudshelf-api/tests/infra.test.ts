@@ -67,7 +67,7 @@ template.hasResourceProperties(
       })
     },
     FunctionName: "cloudshelf-worker",
-    ReservedConcurrentExecutions: 20,
+    ReservedConcurrentExecutions: Match.absent(),
     Timeout: 900
   })
 );
@@ -140,5 +140,19 @@ retainedTemplate.hasResource("AWS::DynamoDB::Table", {
   UpdateReplacePolicy: "Retain"
 });
 assert.deepEqual(retainedTemplate.findOutputs("*").DataRetentionMode, { Value: "retain" });
+
+const reservedConcurrencyApp = new cdk.App({
+  context: {
+    bundlePythonDeps: "false",
+    workerReservedConcurrency: "20"
+  }
+});
+const reservedConcurrencyTemplate = Template.fromStack(
+  new CloudShelfStack(reservedConcurrencyApp, "CloudShelfReservedConcurrencyTest")
+);
+reservedConcurrencyTemplate.hasResourceProperties("AWS::Lambda::Function", {
+  FunctionName: "cloudshelf-worker",
+  ReservedConcurrentExecutions: 20
+});
 
 console.log("CloudShelf CDK assertions passed");

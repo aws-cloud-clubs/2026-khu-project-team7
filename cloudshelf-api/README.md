@@ -34,6 +34,9 @@ npm run deploy -- -c budgetEmail=you@example.com
 ```
 
 Docker Desktop must be running during deployment so CDK can bundle `pypdf`.
+The Worker uses account-managed Lambda concurrency by default. After raising a
+new account's Lambda quota, add `-c workerReservedConcurrency=20` only when a
+dedicated Worker reservation is needed.
 
 ## MVP teardown
 

@@ -19,6 +19,18 @@ export class CloudShelfStack extends Stack {
     super(scope, id, props);
 
     const retainData = this.node.tryGetContext("retainData") === "true";
+    const workerReservedConcurrencyContext = this.node.tryGetContext("workerReservedConcurrency");
+    const workerReservedConcurrency =
+      workerReservedConcurrencyContext === undefined
+        ? undefined
+        : Number(workerReservedConcurrencyContext);
+
+    if (
+      workerReservedConcurrency !== undefined &&
+      (!Number.isInteger(workerReservedConcurrency) || workerReservedConcurrency < 1)
+    ) {
+      throw new Error("workerReservedConcurrency must be a positive integer");
+    }
 
     const documentsBucket = new s3.Bucket(this, "DocumentsBucket", {
       autoDeleteObjects: !retainData,
@@ -111,7 +123,7 @@ export class CloudShelfStack extends Stack {
       code: workerCode,
       timeout: Duration.minutes(15),
       memorySize: 1024,
-      reservedConcurrentExecutions: 20,
+      reservedConcurrentExecutions: workerReservedConcurrency,
       environment: {
         ...commonEnvironment,
         ALLOW_LOCAL_MODEL_FALLBACK: "false",
