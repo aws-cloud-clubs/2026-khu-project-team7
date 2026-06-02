@@ -243,6 +243,10 @@ The local test uses `tests/fixtures/cloud_computing.md` and verifies:
 6. Reprocessing without stale chunks
 7. Failed SQS record reporting
 
+The deployed AWS smoke test additionally verifies the presigned S3 upload,
+document listing, keyword search, source-grounded Bedrock answer, and note
+creation/listing routes against real services.
+
 ## Deployment
 
 ```bash

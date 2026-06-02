@@ -4,7 +4,7 @@ import mimetypes
 import time
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urljoin
+from urllib.parse import urlencode, urljoin
 from urllib.request import Request, urlopen
 
 
@@ -98,6 +98,17 @@ def main():
     )["document"]
     print(f"indexed document chunks: {document['chunkCount']}")
 
+    documents = request_json(args.api_url, "GET", "/documents", args.user_id)["documents"]
+    if not any(item["documentId"] == upload["documentId"] for item in documents):
+        raise RuntimeError("indexed document is missing from the document list")
+    print("listed indexed document")
+
+    search_query = urlencode({"q": "SQS", "collection": args.collection})
+    search = request_json(args.api_url, "GET", f"/search?{search_query}", args.user_id)["results"]
+    if not search:
+        raise RuntimeError("keyword search completed without results")
+    print(f"keyword search results: {len(search)}")
+
     question = request_json(
         args.api_url,
         "POST",
@@ -113,6 +124,23 @@ def main():
     print("\nsources:")
     for source in answer_job["sources"]:
         print(f"- {source['title']} / {source['chunkId']}")
+
+    note = request_json(
+        args.api_url,
+        "POST",
+        "/notes",
+        args.user_id,
+        {
+            "documentId": upload["documentId"],
+            "body": "Smoke test memo",
+            "tags": ["smoke-test"],
+        },
+    )["note"]
+    notes_query = urlencode({"documentId": upload["documentId"]})
+    notes = request_json(args.api_url, "GET", f"/notes?{notes_query}", args.user_id)["notes"]
+    if not any(item["noteId"] == note["noteId"] for item in notes):
+        raise RuntimeError("created note is missing from the note list")
+    print("created and listed note")
 
 
 if __name__ == "__main__":
