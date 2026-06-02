@@ -28,7 +28,9 @@ export class CloudShelfStack extends Stack {
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
       sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
-      pointInTimeRecovery: true,
+      pointInTimeRecoverySpecification: {
+        pointInTimeRecoveryEnabled: true
+      },
       removalPolicy: RemovalPolicy.RETAIN
     });
 
@@ -44,7 +46,14 @@ export class CloudShelfStack extends Stack {
       DEFAULT_USER_ID: "demo-user"
     };
 
+    const apiLogGroup = new logs.LogGroup(this, "ApiLogGroup", {
+      logGroupName: "/aws/lambda/cloudshelf-api",
+      retention: logs.RetentionDays.ONE_WEEK,
+      removalPolicy: RemovalPolicy.DESTROY
+    });
+
     const apiFunction = new lambda.Function(this, "ApiFunction", {
+      functionName: "cloudshelf-api",
       runtime: lambda.Runtime.PYTHON_3_12,
       architecture: lambda.Architecture.ARM_64,
       handler: "app.handler",
@@ -52,23 +61,35 @@ export class CloudShelfStack extends Stack {
       timeout: Duration.seconds(20),
       memorySize: 512,
       environment: commonEnvironment,
-      logRetention: logs.RetentionDays.ONE_WEEK
+      logGroup: apiLogGroup
+    });
+
+    const bundlePythonDeps = this.node.tryGetContext("bundlePythonDeps") === "true";
+    const workerCode = bundlePythonDeps
+      ? lambda.Code.fromAsset(path.join(__dirname, "../lambdas/worker"), {
+          bundling: {
+            image: lambda.Runtime.PYTHON_3_12.bundlingImage,
+            command: [
+              "bash",
+              "-c",
+              "pip install -r requirements.txt -t /asset-output && cp -au . /asset-output"
+            ]
+          }
+        })
+      : lambda.Code.fromAsset(path.join(__dirname, "../lambdas/worker"));
+
+    const workerLogGroup = new logs.LogGroup(this, "WorkerLogGroup", {
+      logGroupName: "/aws/lambda/cloudshelf-worker",
+      retention: logs.RetentionDays.ONE_WEEK,
+      removalPolicy: RemovalPolicy.DESTROY
     });
 
     const workerFunction = new lambda.Function(this, "WorkerFunction", {
+      functionName: "cloudshelf-worker",
       runtime: lambda.Runtime.PYTHON_3_12,
       architecture: lambda.Architecture.ARM_64,
       handler: "app.handler",
-      code: lambda.Code.fromAsset(path.join(__dirname, "../lambdas/worker"), {
-        bundling: {
-          image: lambda.Runtime.PYTHON_3_12.bundlingImage,
-          command: [
-            "bash",
-            "-c",
-            "pip install -r requirements.txt -t /asset-output && cp -au . /asset-output"
-          ]
-        }
-      }),
+      code: workerCode,
       timeout: Duration.minutes(3),
       memorySize: 1024,
       environment: {
@@ -77,7 +98,7 @@ export class CloudShelfStack extends Stack {
         EMBEDDING_MODEL_ID: "amazon.titan-embed-text-v2:0",
         TEXT_MODEL_ID: "anthropic.claude-3-haiku-20240307-v1:0"
       },
-      logRetention: logs.RetentionDays.ONE_WEEK
+      logGroup: workerLogGroup
     });
 
     workerFunction.addEventSource(
@@ -165,4 +186,3 @@ export class CloudShelfStack extends Stack {
     });
   }
 }
-

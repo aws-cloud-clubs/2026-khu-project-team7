@@ -20,6 +20,13 @@ npm run build
 npm run synth
 ```
 
+By default, `cdk synth` skips Docker-based Python dependency bundling so the stack can be synthesized on machines without Docker. To include `pypdf` in the worker Lambda package during deploy, run:
+
+```bash
+npm run cdk -- synth -c bundlePythonDeps=true
+npm run cdk -- deploy -c bundlePythonDeps=true
+```
+
 ## Runtime Flow
 
 ```text
@@ -31,4 +38,3 @@ Frontend
  -> Bedrock
  -> DynamoDB
 ```
-

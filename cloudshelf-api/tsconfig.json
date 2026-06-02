@@ -9,6 +9,7 @@
     "strictNullChecks": true,
     "noImplicitThis": true,
     "alwaysStrict": true,
+    "noEmit": true,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noImplicitReturns": true,
@@ -21,4 +22,3 @@
   },
   "exclude": ["node_modules", "cdk.out"]
 }
-

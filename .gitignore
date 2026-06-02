@@ -4,6 +4,7 @@ out/
 dist/
 build/
 .aws-sam/
+cdk.out/
 coverage/
 .env
 .env.*
