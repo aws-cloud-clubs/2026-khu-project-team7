@@ -1,6 +1,6 @@
 "use client";
 
-import { type ChangeEvent, type FormEvent, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -23,7 +23,14 @@ import {
   Sparkles,
   Upload
 } from "lucide-react";
-import { askQuestion, type QuestionSource, uploadDocument } from "../lib/cloudshelf-api";
+import {
+  askQuestion,
+  isApiConfigured,
+  type LibraryDocument,
+  listDocuments,
+  type QuestionSource,
+  uploadDocument
+} from "../lib/cloudshelf-api";
 
 type FolderDocument = {
   id: string;
@@ -154,6 +161,39 @@ const quickPrompts = [
   "이 발표에서 강조할 인프라 포인트는?"
 ];
 
+function folderDocumentFromApi(document: LibraryDocument): FolderDocument {
+  const type = document.title.split(".").pop()?.toUpperCase() || "FILE";
+  const status =
+    document.status === "DONE" ? "ready" : document.status === "FAILED" ? "failed" : "indexing";
+  const message =
+    document.status === "DONE"
+      ? `${document.chunkCount ?? 0} chunks`
+      : document.status === "WAITING_UPLOAD"
+        ? "업로드 대기 중"
+        : document.status === "QUEUED"
+          ? "읽기 대기 중"
+          : document.status === "FAILED"
+            ? "처리 실패"
+            : "읽는 중";
+
+  return {
+    id: document.documentId,
+    meta: `${type} · ${message}`,
+    status,
+    title: document.title
+  };
+}
+
+function foldersFromApi(documents: LibraryDocument[]) {
+  const grouped = new Map<string, FolderDocument[]>();
+  for (const document of documents) {
+    const items = grouped.get(document.collection) ?? [];
+    items.push(folderDocumentFromApi(document));
+    grouped.set(document.collection, items);
+  }
+  return Array.from(grouped.entries()).map(([name, items]) => ({ name, documents: items }));
+}
+
 export default function Home() {
   const [folderItems, setFolderItems] = useState(initialFolders);
   const [selectedFolderName, setSelectedFolderName] = useState(initialFolders[0].name);
@@ -184,6 +224,26 @@ export default function Home() {
       : activeConversation?.folderName ?? selectedFolder.name;
   const threadKey = activeConversationId ?? "conversation-home";
   const threadMessages = messagesByThread[threadKey] ?? [];
+
+  useEffect(() => {
+    if (!isApiConfigured()) {
+      return;
+    }
+
+    void listDocuments().then((documents) => {
+      if (!documents) {
+        return;
+      }
+      const folders = foldersFromApi(documents);
+      if (!folders.length) {
+        return;
+      }
+      setFolderItems(folders);
+      setSelectedFolderName((current) =>
+        folders.some((folder) => folder.name === current) ? current : folders[0].name
+      );
+    }).catch(() => undefined);
+  }, []);
 
   function updateDocument(folderName: string, documentId: string, update: Partial<FolderDocument>) {
     setFolderItems((currentFolders) =>
@@ -225,6 +285,7 @@ export default function Home() {
             updateDocument(folderName, documentId, { meta: `${type} · ${progress.message}` });
           });
           updateDocument(folderName, documentId, {
+            id: result.documentId,
             meta: `${type} · ${result.chunkCount} chunks`,
             status: "ready"
           });

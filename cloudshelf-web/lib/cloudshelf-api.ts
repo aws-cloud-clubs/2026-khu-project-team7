@@ -1,7 +1,17 @@
 const API_URL = process.env.NEXT_PUBLIC_CLOUDSHELF_API_URL?.replace(/\/$/, "");
 const USER_ID = process.env.NEXT_PUBLIC_CLOUDSHELF_USER_ID ?? "demo-user";
 const POLL_INTERVAL_MS = 1_500;
-const MAX_POLL_ATTEMPTS = 120;
+const DOCUMENT_MAX_POLL_ATTEMPTS = 620;
+const QUESTION_MAX_POLL_ATTEMPTS = 240;
+
+export type LibraryDocument = {
+  chunkCount?: number;
+  collection: string;
+  contentType: string;
+  documentId: string;
+  status: "WAITING_UPLOAD" | "QUEUED" | "PROCESSING" | "DONE" | "FAILED";
+  title: string;
+};
 
 export type UploadProgress = {
   message: string;
@@ -52,13 +62,22 @@ type JobResponse = {
 };
 
 type DocumentResponse = {
-  document: {
-    chunkCount?: number;
-  } | null;
+  document: LibraryDocument | null;
+};
+
+type DocumentsResponse = {
+  documents: LibraryDocument[];
 };
 
 export function isApiConfigured() {
   return Boolean(API_URL);
+}
+
+export async function listDocuments() {
+  if (!API_URL) {
+    return null;
+  }
+  return (await request<DocumentsResponse>("/documents")).documents;
 }
 
 export async function uploadDocument(
@@ -96,9 +115,13 @@ export async function uploadDocument(
     method: "POST"
   });
 
-  await waitForJob(processJob.jobId, (message) => {
-    onProgress({ message, phase: "processing" });
-  });
+  await waitForJob(
+    processJob.jobId,
+    (message) => {
+      onProgress({ message, phase: "processing" });
+    },
+    DOCUMENT_MAX_POLL_ATTEMPTS
+  );
   const document = await request<DocumentResponse>(`/documents/${upload.documentId}`);
 
   return {
@@ -122,7 +145,7 @@ export async function askQuestion(
     body: JSON.stringify({ collection: folderName, question }),
     method: "POST"
   });
-  const job = await waitForJob(questionJob.jobId, (message) => onProgress({ message }));
+  const job = await waitForJob(questionJob.jobId, (message) => onProgress({ message }), QUESTION_MAX_POLL_ATTEMPTS);
 
   return {
     answer: job.answer || "답변을 만들지 못했어요. 잠시 뒤 다시 질문해 주세요.",
@@ -131,8 +154,8 @@ export async function askQuestion(
   };
 }
 
-async function waitForJob(jobId: string, onProgress: (message: string) => void) {
-  for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt += 1) {
+async function waitForJob(jobId: string, onProgress: (message: string) => void, maxPollAttempts: number) {
+  for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
     const response = await request<JobResponse>(`/jobs/${jobId}`);
     if (!response.job) {
       throw new Error("Job not found");
