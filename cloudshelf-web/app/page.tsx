@@ -1,294 +1,410 @@
+"use client";
+
+import { useMemo, useState } from "react";
 import {
-  Archive,
+  ArrowLeft,
   BookOpen,
-  BrainCircuit,
   CheckCircle2,
-  ChevronRight,
-  Clock3,
+  ChevronDown,
+  Clock,
+  FilePlus2,
   FileText,
-  FolderUp,
+  Folder,
+  Globe2,
+  Home as HomeIcon,
   Library,
-  MessageSquareText,
-  MoreHorizontal,
-  NotebookPen,
+  MessageCircle,
+  MessageSquare,
+  Paperclip,
   Plus,
   Search,
-  ShieldCheck,
+  Send,
   Sparkles,
-  Tags,
-  UploadCloud
+  Upload
 } from "lucide-react";
 
-const collections = [
-  { name: "클라우드컴퓨팅", count: 18, active: true },
-  { name: "데이터베이스", count: 12, active: false },
-  { name: "운영체제", count: 9, active: false },
-  { name: "AI Agent 세미나", count: 7, active: false }
-];
+type FolderDocument = {
+  title: string;
+  meta: string;
+  status: "ready" | "indexing";
+};
 
-const documents = [
+type Conversation = {
+  id: string;
+  title: string;
+  preview: string;
+  updatedAt: string;
+  scope: "general" | "folder";
+  folderName?: string;
+};
+
+const folders: Array<{ name: string; documents: FolderDocument[] }> = [
   {
-    title: "Lambda와 RDS 연결 패턴.pdf",
-    meta: "클라우드컴퓨팅 · p.18-24",
-    status: "DONE",
-    tone: "emerald"
+    name: "클라우드컴퓨팅",
+    documents: [
+      { title: "서버리스 AI Agent 강의자료", meta: "PDF · 읽는 중", status: "indexing" },
+      { title: "Lambda와 RDS 연결 패턴", meta: "PDF · 42 chunks", status: "ready" },
+      { title: "CloudWatch 비용 알람 정리", meta: "MD · 16 chunks", status: "ready" },
+      { title: "k6 부하 테스트 시나리오", meta: "TXT · 21 chunks", status: "ready" },
+      { title: "API Gateway와 SQS 설계", meta: "PDF · 28 chunks", status: "ready" },
+      { title: "AWS Budget 설정 캡처", meta: "PNG · 첨부됨", status: "ready" },
+      { title: "Bedrock RAG 발표 메모", meta: "MD · 읽는 중", status: "indexing" }
+    ]
   },
   {
-    title: "Spring HikariCP 실습 메모.md",
-    meta: "데이터베이스 · 14 chunks",
-    status: "DONE",
-    tone: "blue"
+    name: "데이터베이스",
+    documents: [
+      { title: "Spring HikariCP 실습 메모", meta: "MD · 14 chunks", status: "ready" },
+      { title: "정규화와 트랜잭션 정리", meta: "TXT · 23 chunks", status: "ready" },
+      { title: "인덱스 실행 계획 과제", meta: "PDF · 35 chunks", status: "ready" },
+      { title: "락과 격리수준 강의자료", meta: "PDF · 읽는 중", status: "indexing" },
+      { title: "NoSQL 비교표", meta: "XLSX · 8 chunks", status: "ready" }
+    ]
   },
   {
-    title: "서버리스 AI Agent 강의자료.pdf",
-    meta: "AI Agent 세미나 · 처리 중",
-    status: "INDEXING",
-    tone: "amber"
+    name: "운영체제",
+    documents: [
+      { title: "프로세스와 스레드", meta: "PDF · 31 chunks", status: "ready" },
+      { title: "메모리 관리 복습", meta: "PDF · 읽는 중", status: "indexing" },
+      { title: "스케줄링 알고리즘 표", meta: "MD · 12 chunks", status: "ready" },
+      { title: "파일 시스템 발표자료", meta: "PPT · 19 chunks", status: "ready" }
+    ]
+  },
+  {
+    name: "AI Agent 세미나",
+    documents: [
+      { title: "Agent Loop in Nutshell", meta: "PDF · 17 chunks", status: "ready" },
+      { title: "MacMini 없는 서버리스 에이전트", meta: "PDF · 읽는 중", status: "indexing" },
+      { title: "Webhook과 Queue 비교", meta: "MD · 9 chunks", status: "ready" },
+      { title: "serverless-agent 레포 메모", meta: "MD · 11 chunks", status: "ready" }
+    ]
   }
 ];
 
-const results = [
+const conversations: Conversation[] = [
   {
-    title: "클라우드컴퓨팅 7주차.pdf",
-    page: "p.18",
-    score: "0.91",
-    body: "Lambda 동시 실행이 증가하면 DB connection이 급격히 늘 수 있으며, RDS Proxy는 연결 풀을 안정화하는 중간 계층으로 동작한다."
+    id: "cloud-db-connection",
+    title: "Lambda와 DB connection 정리",
+    preview: "RDS Proxy, connection pool, SQS로 무거운 작업을 분리하는 이유를 묻던 대화",
+    updatedAt: "방금",
+    scope: "folder",
+    folderName: "클라우드컴퓨팅"
   },
   {
-    title: "Spring 실습 메모.md",
-    page: "HikariCP",
-    score: "0.87",
-    body: "connectionTimeout, maximumPoolSize 설정은 요청 폭증 시 DB 보호와 응답 안정성에 직접 영향을 준다."
+    id: "project-presentation",
+    title: "프로젝트 발표 흐름",
+    preview: "왜 이 서비스를 만들었는지, 아키텍처와 운영 계획을 10분 안에 설명하는 구성",
+    updatedAt: "오늘",
+    scope: "general"
   },
   {
-    title: "ICAC 인프라 설계.md",
-    page: "API 계층",
-    score: "0.82",
-    body: "API Gateway와 Lambda 사이의 요청은 빠르게 반환하고, 무거운 작업은 큐 기반 worker로 분리한다."
+    id: "db-index-review",
+    title: "인덱스 실행 계획 복습",
+    preview: "실행 계획에서 full scan과 index range scan을 구분하는 기준",
+    updatedAt: "어제",
+    scope: "folder",
+    folderName: "데이터베이스"
+  },
+  {
+    id: "agent-serverless",
+    title: "서버리스 에이전트 강의 메모",
+    preview: "Agent loop, event queue, webhook 구조가 우리 서비스와 어디까지 닮았는지 비교",
+    updatedAt: "5월 31일",
+    scope: "folder",
+    folderName: "AI Agent 세미나"
   }
 ];
 
-const notes = [
-  "RDS Proxy는 DB 연결 수를 줄이는 장치라기보다 연결 폭증을 흡수하는 안정화 계층.",
-  "성능 테스트에서는 Bedrock 호출을 직접 때리지 말고 jobId 반환 API를 측정.",
-  "내 자료 안에서만 답변한다는 점을 발표에서 NotebookLM과 구분하기."
+const sources = [
+  { title: "클라우드컴퓨팅 7주차", page: "p.18" },
+  { title: "Spring HikariCP 실습", page: "connection pool" },
+  { title: "ICAC 인프라 설계", page: "API 계층" }
 ];
 
-const navItems = [
-  { icon: Library, label: "도서관", active: true },
-  { icon: Search, label: "검색", active: false },
-  { icon: NotebookPen, label: "메모", active: false },
-  { icon: Archive, label: "아카이브", active: false }
+const quickPrompts = [
+  "시험 전에 봐야 할 개념만 정리해줘",
+  "Lambda와 DB 연결에서 병목이 어디였지?",
+  "이 발표에서 강조할 인프라 포인트는?"
 ];
 
 export default function Home() {
+  const [selectedFolderName, setSelectedFolderName] = useState(folders[0].name);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const selectedFolder = folders.find((folder) => folder.name === selectedFolderName) ?? folders[0];
+
+  const visibleConversations = useMemo(() => {
+    return [...conversations].sort((left, right) => {
+      const leftPriority = left.scope === "folder" && left.folderName === selectedFolder.name ? 0 : 1;
+      const rightPriority = right.scope === "folder" && right.folderName === selectedFolder.name ? 0 : 1;
+      return leftPriority - rightPriority;
+    });
+  }, [selectedFolder.name]);
+
+  const activeConversation = conversations.find((conversation) => conversation.id === activeConversationId);
+  const isNewGeneral = activeConversationId === "new-general";
+  const isNewFolder = activeConversationId === "new-folder";
+  const isThreadOpen = Boolean(activeConversation || isNewGeneral || isNewFolder);
+  const threadTitle =
+    activeConversation?.title ??
+    (isNewGeneral ? "새 일반 대화" : isNewFolder ? `${selectedFolder.name} 새 대화` : "대화");
+  const threadScope =
+    activeConversation?.scope === "general" || isNewGeneral
+      ? "일반 대화"
+      : activeConversation?.folderName ?? selectedFolder.name;
+
   return (
     <main className="app-shell">
-      <aside className="sidebar glass-panel">
-        <div className="brand-row">
-          <div className="brand-mark">
-            <BookOpen size={22} aria-hidden="true" />
-          </div>
+      <aside className="sidebar">
+        <div className="workspace-title">
+          <div className="workspace-mark">C</div>
           <div>
-            <p className="eyebrow">CloudShelf</p>
-            <h1>학습 아카이브</h1>
+            <h1>CloudShelf</h1>
+            <p>study memory</p>
           </div>
         </div>
 
-        <nav className="nav-list" aria-label="CloudShelf views">
-          {navItems.map((item) => (
-            <button className={item.active ? "nav-item active" : "nav-item"} key={item.label} title={item.label}>
-              <item.icon size={18} aria-hidden="true" />
-              <span>{item.label}</span>
-            </button>
-          ))}
+        <nav className="primary-nav" aria-label="CloudShelf navigation">
+          <button className="nav-item active" onClick={() => setActiveConversationId(null)} type="button">
+            <MessageCircle size={16} aria-hidden="true" />
+            대화
+          </button>
+          <button className="nav-item" type="button">
+            <Library size={16} aria-hidden="true" />
+            자료함
+          </button>
+          <button className="nav-item" type="button">
+            <BookOpen size={16} aria-hidden="true" />
+            메모
+          </button>
         </nav>
 
-        <section className="collection-block" aria-labelledby="collection-heading">
-          <div className="section-heading">
-            <span id="collection-heading">학기 자료</span>
-            <button className="icon-button" title="컬렉션 추가">
-              <Plus size={17} aria-hidden="true" />
+        <section className="sidebar-block" aria-labelledby="folders">
+          <div className="block-heading">
+            <span id="folders">자료 폴더</span>
+            <button className="icon-button" title="폴더 추가" type="button">
+              <Plus size={15} aria-hidden="true" />
             </button>
           </div>
-          <div className="collection-list">
-            {collections.map((collection) => (
-              <button className={collection.active ? "collection active" : "collection"} key={collection.name}>
-                <span>{collection.name}</span>
-                <strong>{collection.count}</strong>
+
+          <div className="folder-list">
+            {folders.map((folder) => (
+              <button
+                className={folder.name === selectedFolder.name ? "folder active" : "folder"}
+                key={folder.name}
+                onClick={() => {
+                  setSelectedFolderName(folder.name);
+                  setActiveConversationId(null);
+                }}
+                type="button"
+              >
+                <Folder size={15} aria-hidden="true" />
+                <span>{folder.name}</span>
+                <small>{folder.documents.length}</small>
               </button>
             ))}
           </div>
         </section>
 
-        <div className="quota-card">
+        <section className="sidebar-block folder-documents" aria-labelledby="folder-documents">
+          <div className="block-heading">
+            <span id="folder-documents">{selectedFolder.name} 자료</span>
+          </div>
+
+          <div className="document-list">
+            {selectedFolder.documents.map((document) => (
+              <button className="document-item" key={document.title} type="button">
+                <FileText size={15} aria-hidden="true" />
+                <span>
+                  <strong>{document.title}</strong>
+                  <small>{document.meta}</small>
+                </span>
+                {document.status === "ready" ? (
+                  <CheckCircle2 className="ready-icon" size={14} aria-hidden="true" />
+                ) : (
+                  <Clock className="indexing-icon" size={14} aria-hidden="true" />
+                )}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="upload-panel" aria-labelledby="upload-title">
           <div>
-            <p>이번 달 사용량</p>
-            <strong>18%</strong>
+            <span id="upload-title">{selectedFolder.name}</span>
+            <strong>이 폴더에 자료 추가</strong>
           </div>
-          <div className="quota-track">
-            <span />
-          </div>
-        </div>
+          <button className="upload-drop" type="button">
+            <Upload size={16} aria-hidden="true" />
+            <span>PDF, PPT, 노트 업로드</span>
+          </button>
+        </section>
       </aside>
 
-      <section className="workspace">
-        <header className="topbar glass-panel">
-          <div className="search-box">
-            <Search size={19} aria-hidden="true" />
-            <input defaultValue="내가 예전에 Lambda와 DB connection 공부한 적 있어?" aria-label="자료 검색" />
-          </div>
-          <button className="primary-button">
-            <FolderUp size={18} aria-hidden="true" />
-            폴더 업로드
+      <section className="chat-shell">
+        <header className="chat-header">
+          <button
+            className="scope-button"
+            onClick={() => (isThreadOpen ? setActiveConversationId(null) : undefined)}
+            type="button"
+          >
+            {isThreadOpen ? <ArrowLeft size={16} aria-hidden="true" /> : <HomeIcon size={16} aria-hidden="true" />}
+            {isThreadOpen ? threadTitle : "대화"}
+            {!isThreadOpen && <ChevronDown size={15} aria-hidden="true" />}
           </button>
+
+          <div className="header-actions">
+            <button className="scope-pill active" type="button">
+              <Folder size={14} aria-hidden="true" />
+              {threadScope === "일반 대화" ? "일반" : threadScope}
+            </button>
+            <button className="scope-pill" type="button">
+              <Globe2 size={14} aria-hidden="true" />
+              전체 자료
+            </button>
+          </div>
         </header>
 
-        <div className="content-grid">
-          <section className="library-column">
-            <div className="library-header">
-              <div>
-                <p className="eyebrow">Personal RAG Library</p>
-                <h2>클라우드컴퓨팅</h2>
-              </div>
-              <button className="icon-button strong" title="자료 더보기">
-                <MoreHorizontal size={19} aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="upload-strip glass-panel">
-              <div className="upload-icon">
-                <UploadCloud size={22} aria-hidden="true" />
-              </div>
-              <div>
-                <strong>2025-2 수업자료 폴더</strong>
-                <p>18 files · 246 chunks · 3 notes</p>
-              </div>
-              <span className="sync-badge">
-                <CheckCircle2 size={15} aria-hidden="true" />
-                indexed
-              </span>
-            </div>
-
-            <div className="document-list">
-              {documents.map((document) => (
-                <article className="document-card glass-panel" key={document.title}>
-                  <div className={`document-accent ${document.tone}`} />
-                  <div className="document-main">
-                    <div>
-                      <h3>{document.title}</h3>
-                      <p>{document.meta}</p>
-                    </div>
-                    <span className={document.status === "DONE" ? "status done" : "status indexing"}>
-                      {document.status === "DONE" ? <CheckCircle2 size={14} /> : <Clock3 size={14} />}
-                      {document.status === "DONE" ? "완료" : "인덱싱"}
-                    </span>
-                  </div>
-                  <button className="icon-button" title="문서 열기">
-                    <ChevronRight size={18} aria-hidden="true" />
-                  </button>
-                </article>
-              ))}
-            </div>
-
-            <section className="result-panel glass-panel" aria-labelledby="result-heading">
-              <div className="section-heading wide">
-                <div>
-                  <span id="result-heading">검색 결과</span>
-                  <p>3개 자료에서 연결된 흔적</p>
+        {isThreadOpen ? (
+          <>
+            <div className="chat-scroll" aria-label="CloudShelf chat">
+              <section className="empty-state compact">
+                <div className="sparkle-mark">
+                  <Sparkles size={20} aria-hidden="true" />
                 </div>
-                <span className="source-pill">
-                  <ShieldCheck size={14} aria-hidden="true" />
-                  내 자료만
-                </span>
-              </div>
-              <div className="result-list">
-                {results.map((result) => (
-                  <article className="result-card" key={result.title}>
-                    <div className="result-meta">
-                      <FileText size={16} aria-hidden="true" />
-                      <span>{result.title}</span>
-                      <strong>{result.page}</strong>
-                      <em>{result.score}</em>
-                    </div>
-                    <p>{result.body}</p>
-                  </article>
+                <h2>{threadTitle}</h2>
+                <p>
+                  {threadScope === "일반 대화"
+                    ? "자료 폴더를 고정하지 않고 전체 맥락에서 자유롭게 대화합니다."
+                    : `${threadScope} 자료를 먼저 찾아보고 답합니다.`}
+                </p>
+              </section>
+
+              <div className="quick-prompts">
+                {quickPrompts.map((prompt) => (
+                  <button key={prompt} type="button">
+                    {prompt}
+                  </button>
                 ))}
               </div>
-            </section>
-          </section>
 
-          <aside className="assistant-column">
-            <section className="agent-card glass-panel">
-              <div className="agent-header">
-                <div className="agent-icon">
-                  <BrainCircuit size={22} aria-hidden="true" />
+              <article className="message user-message">
+                <div className="avatar user-avatar">나</div>
+                <div className="message-body">
+                  <p>내가 예전에 Lambda와 DB connection 공부한 적 있어?</p>
                 </div>
-                <div>
-                  <p className="eyebrow">Serverless Agent</p>
-                  <h2>기억 탐색</h2>
-                </div>
-              </div>
+              </article>
 
-              <div className="thinking-loop" aria-live="polite">
-                <Sparkles size={16} aria-hidden="true" />
-                <span>CloudShelf가 관련 기억을 훑는 중</span>
-              </div>
+              <article className="message assistant-message">
+                <div className="avatar assistant-avatar">C</div>
+                <div className="message-body">
+                  <div className="thinking-status">
+                    <span />
+                    관련 자료를 확인하는 중
+                  </div>
+                  <p>
+                    있어요. {threadScope === "일반 대화" ? selectedFolder.name : threadScope} 자료에서는 Lambda
+                    동시성이 늘 때 DB connection이 같이 증가하는 문제가 반복해서 나옵니다. 정리하면 RDS Proxy나
+                    connection pool 설정으로 DB 앞단을 완충하고, 무거운 처리는 queue로 넘기는 방향으로 공부했어요.
+                  </p>
+                  <div className="source-list" aria-label="답변 출처">
+                    {sources.map((source) => (
+                      <button key={`${source.title}-${source.page}`} type="button">
+                        <FileText size={14} aria-hidden="true" />
+                        <span>{source.title}</span>
+                        <small>{source.page}</small>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </article>
+            </div>
 
-              <div className="answer-box">
-                <MessageSquareText size={18} aria-hidden="true" />
-                <p>
-                  예전에 Lambda와 DB connection을 함께 공부한 흔적이 있어요. 가장 가까운 자료는 클라우드컴퓨팅
-                  7주차와 Spring HikariCP 실습 메모입니다.
-                </p>
-              </div>
-
-              <div className="memory-stack">
-                <div>
-                  <span>근거 chunks</span>
-                  <strong>5</strong>
-                </div>
-                <div>
-                  <span>메모 연결</span>
-                  <strong>3</strong>
-                </div>
-                <div>
-                  <span>응답 시간</span>
-                  <strong>184ms</strong>
-                </div>
-              </div>
-            </section>
-
-            <section className="notes-panel glass-panel">
-              <div className="section-heading wide">
-                <div>
-                  <span>문단 메모</span>
-                  <p>자료에 붙은 학습 흔적</p>
-                </div>
-                <button className="icon-button strong" title="메모 추가">
-                  <Plus size={17} aria-hidden="true" />
+            <footer className="composer-wrap">
+              <div className="composer-meta">
+                <button type="button">
+                  <Search size={14} aria-hidden="true" />
+                  {threadScope === "일반 대화" ? "전체 자료에서 검색" : `${threadScope}에서 검색`}
+                </button>
+                <button type="button">
+                  <FilePlus2 size={14} aria-hidden="true" />
+                  자료 첨부
                 </button>
               </div>
 
-              <textarea defaultValue="Lambda 동시성 테스트에서는 조회 API와 AI job API를 분리해서 설명하기." aria-label="메모" />
-
-              <div className="tag-row">
-                <span>
-                  <Tags size={14} aria-hidden="true" />
-                  lambda
-                </span>
-                <span>rds</span>
-                <span>load-test</span>
+              <form className="composer">
+                <button className="composer-icon" type="button" title="파일 첨부">
+                  <Paperclip size={18} aria-hidden="true" />
+                </button>
+                <textarea
+                  aria-label="질문 입력"
+                  placeholder="이번 발표에서 CloudWatch랑 SQS를 왜 썼는지 짧게 설명해줘"
+                />
+                <button className="send-button" type="button" title="보내기">
+                  <Send size={17} aria-hidden="true" />
+                </button>
+              </form>
+            </footer>
+          </>
+        ) : (
+          <div className="conversation-home" aria-label="대화 목록">
+            <section className="conversation-panel">
+              <div className="conversation-title">
+                <div>
+                  <p>Conversations</p>
+                  <h2>대화 시작하기</h2>
+                </div>
+                <button className="new-chat-button" onClick={() => setActiveConversationId("new-general")} type="button">
+                  <Plus size={16} aria-hidden="true" />
+                  새 대화
+                </button>
               </div>
 
-              <div className="note-list">
-                {notes.map((note) => (
-                  <p key={note}>{note}</p>
+              <div className="start-options">
+                <button onClick={() => setActiveConversationId("new-general")} type="button">
+                  <MessageSquare size={18} aria-hidden="true" />
+                  <span>
+                    <strong>일반 대화 시작</strong>
+                    <small>특정 폴더에 묶지 않고 전체 자료와 자유롭게 대화</small>
+                  </span>
+                </button>
+                <button onClick={() => setActiveConversationId("new-folder")} type="button">
+                  <Folder size={18} aria-hidden="true" />
+                  <span>
+                    <strong>{selectedFolder.name} 맥락으로 시작</strong>
+                    <small>왼쪽에서 선택한 자료 폴더를 우선 검색</small>
+                  </span>
+                </button>
+              </div>
+
+              <div className="conversation-list">
+                {visibleConversations.map((conversation) => (
+                  <button
+                    className="conversation-card"
+                    key={conversation.id}
+                    onClick={() => setActiveConversationId(conversation.id)}
+                    type="button"
+                  >
+                    <span className="conversation-icon">
+                      {conversation.scope === "general" ? (
+                        <MessageSquare size={17} aria-hidden="true" />
+                      ) : (
+                        <Folder size={17} aria-hidden="true" />
+                      )}
+                    </span>
+                    <span className="conversation-copy">
+                      <strong>{conversation.title}</strong>
+                      <small>{conversation.preview}</small>
+                    </span>
+                    <span className="conversation-meta">
+                      <small>{conversation.updatedAt}</small>
+                      <em>{conversation.scope === "general" ? "일반" : conversation.folderName}</em>
+                    </span>
+                  </button>
                 ))}
               </div>
             </section>
-          </aside>
-        </div>
+          </div>
+        )}
       </section>
     </main>
   );

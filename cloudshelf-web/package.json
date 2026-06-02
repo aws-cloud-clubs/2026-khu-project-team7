@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "build": "CLOUDSHELF_DIST_DIR=.next-build next build",
+    "start": "CLOUDSHELF_DIST_DIR=.next-build next start",
     "lint": "next lint"
   },
   "dependencies": {
@@ -23,4 +23,3 @@
     "typescript": "^5.5.3"
   }
 }
-
