@@ -1,0 +1,13 @@
+node_modules/
+.next/
+out/
+dist/
+build/
+.aws-sam/
+coverage/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+
