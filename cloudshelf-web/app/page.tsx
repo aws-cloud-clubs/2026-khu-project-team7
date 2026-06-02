@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, type FormEvent, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -23,7 +23,7 @@ import {
   Sparkles,
   Upload
 } from "lucide-react";
-import { uploadDocument } from "../lib/cloudshelf-api";
+import { askQuestion, type QuestionSource, uploadDocument } from "../lib/cloudshelf-api";
 
 type FolderDocument = {
   id: string;
@@ -39,6 +39,15 @@ type Conversation = {
   updatedAt: string;
   scope: "general" | "folder";
   folderName?: string;
+};
+
+type ChatMessage = {
+  body: string;
+  id: string;
+  progress?: string;
+  role: "assistant" | "user";
+  sources?: QuestionSource[];
+  status?: "failed" | "ready" | "thinking";
 };
 
 const initialFolders: Array<{ name: string; documents: FolderDocument[] }> = [
@@ -118,11 +127,26 @@ const conversations: Conversation[] = [
   }
 ];
 
-const sources = [
-  { title: "클라우드컴퓨팅 7주차", page: "p.18" },
-  { title: "Spring HikariCP 실습", page: "connection pool" },
-  { title: "ICAC 인프라 설계", page: "API 계층" }
-];
+const initialMessagesByThread: Record<string, ChatMessage[]> = {
+  "cloud-db-connection": [
+    {
+      body: "내가 예전에 Lambda와 DB connection 공부한 적 있어?",
+      id: "cloud-db-question",
+      role: "user"
+    },
+    {
+      body: "있어요. 클라우드컴퓨팅 자료에서는 Lambda 동시성이 늘 때 DB connection이 같이 증가하는 문제가 반복해서 나옵니다. 정리하면 RDS Proxy나 connection pool 설정으로 DB 앞단을 완충하고, 무거운 처리는 queue로 넘기는 방향으로 공부했어요.",
+      id: "cloud-db-answer",
+      role: "assistant",
+      sources: [
+        { chunkId: "chunk-0018", documentId: "cloud-agent", title: "클라우드컴퓨팅 7주차" },
+        { chunkId: "chunk-0004", documentId: "cloud-rds", title: "Spring HikariCP 실습" },
+        { chunkId: "chunk-0007", documentId: "cloud-sqs", title: "ICAC 인프라 설계" }
+      ],
+      status: "ready"
+    }
+  ]
+};
 
 const quickPrompts = [
   "시험 전에 봐야 할 개념만 정리해줘",
@@ -134,6 +158,8 @@ export default function Home() {
   const [folderItems, setFolderItems] = useState(initialFolders);
   const [selectedFolderName, setSelectedFolderName] = useState(initialFolders[0].name);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [composerValue, setComposerValue] = useState("");
+  const [messagesByThread, setMessagesByThread] = useState(initialMessagesByThread);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const selectedFolder = folderItems.find((folder) => folder.name === selectedFolderName) ?? folderItems[0];
 
@@ -156,6 +182,8 @@ export default function Home() {
     activeConversation?.scope === "general" || isNewGeneral
       ? "일반 대화"
       : activeConversation?.folderName ?? selectedFolder.name;
+  const threadKey = activeConversationId ?? "conversation-home";
+  const threadMessages = messagesByThread[threadKey] ?? [];
 
   function updateDocument(folderName: string, documentId: string, update: Partial<FolderDocument>) {
     setFolderItems((currentFolders) =>
@@ -215,6 +243,63 @@ export default function Home() {
     event.target.value = "";
     if (files.length) {
       void processFiles(files);
+    }
+  }
+
+  function updateMessage(threadId: string, messageId: string, update: Partial<ChatMessage>) {
+    setMessagesByThread((currentThreads) => ({
+      ...currentThreads,
+      [threadId]: (currentThreads[threadId] ?? []).map((message) =>
+        message.id === messageId ? { ...message, ...update } : message
+      )
+    }));
+  }
+
+  async function handleQuestionSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const question = composerValue.trim();
+    if (!question || !isThreadOpen) {
+      return;
+    }
+
+    const assistantMessageId = `answer-${crypto.randomUUID()}`;
+    const userMessage: ChatMessage = {
+      body: question,
+      id: `question-${crypto.randomUUID()}`,
+      role: "user"
+    };
+    const assistantMessage: ChatMessage = {
+      body: "",
+      id: assistantMessageId,
+      progress: "질문을 준비하는 중",
+      role: "assistant",
+      status: "thinking"
+    };
+
+    setComposerValue("");
+    setMessagesByThread((currentThreads) => ({
+      ...currentThreads,
+      [threadKey]: [...(currentThreads[threadKey] ?? []), userMessage, assistantMessage]
+    }));
+
+    try {
+      const result = await askQuestion(
+        question,
+        threadScope === "일반 대화" ? undefined : threadScope,
+        ({ message }) => updateMessage(threadKey, assistantMessageId, { progress: message })
+      );
+      updateMessage(threadKey, assistantMessageId, {
+        body: result.answer,
+        progress: undefined,
+        sources: result.sources,
+        status: "ready"
+      });
+    } catch {
+      updateMessage(threadKey, assistantMessageId, {
+        body: "답변을 불러오지 못했어요. 잠시 뒤 다시 질문해 주세요.",
+        progress: undefined,
+        status: "failed"
+      });
     }
   }
 
@@ -357,42 +442,42 @@ export default function Home() {
 
               <div className="quick-prompts">
                 {quickPrompts.map((prompt) => (
-                  <button key={prompt} type="button">
+                  <button key={prompt} onClick={() => setComposerValue(prompt)} type="button">
                     {prompt}
                   </button>
                 ))}
               </div>
 
-              <article className="message user-message">
-                <div className="avatar user-avatar">나</div>
-                <div className="message-body">
-                  <p>내가 예전에 Lambda와 DB connection 공부한 적 있어?</p>
-                </div>
-              </article>
-
-              <article className="message assistant-message">
-                <div className="avatar assistant-avatar">C</div>
-                <div className="message-body">
-                  <div className="thinking-status">
-                    <span />
-                    관련 자료를 확인하는 중
+              {threadMessages.map((message) => (
+                <article
+                  className={message.role === "user" ? "message user-message" : "message assistant-message"}
+                  key={message.id}
+                >
+                  <div className={message.role === "user" ? "avatar user-avatar" : "avatar assistant-avatar"}>
+                    {message.role === "user" ? "나" : "C"}
                   </div>
-                  <p>
-                    있어요. {threadScope === "일반 대화" ? selectedFolder.name : threadScope} 자료에서는 Lambda
-                    동시성이 늘 때 DB connection이 같이 증가하는 문제가 반복해서 나옵니다. 정리하면 RDS Proxy나
-                    connection pool 설정으로 DB 앞단을 완충하고, 무거운 처리는 queue로 넘기는 방향으로 공부했어요.
-                  </p>
-                  <div className="source-list" aria-label="답변 출처">
-                    {sources.map((source) => (
-                      <button key={`${source.title}-${source.page}`} type="button">
-                        <FileText size={14} aria-hidden="true" />
-                        <span>{source.title}</span>
-                        <small>{source.page}</small>
-                      </button>
-                    ))}
+                  <div className="message-body">
+                    {message.status === "thinking" && (
+                      <div className="thinking-status">
+                        <span />
+                        {message.progress}
+                      </div>
+                    )}
+                    {message.body && <p className={message.status === "failed" ? "error-message" : undefined}>{message.body}</p>}
+                    {Boolean(message.sources?.length) && (
+                      <div className="source-list" aria-label="답변 출처">
+                        {message.sources?.map((source) => (
+                          <button key={`${source.documentId}-${source.chunkId}`} type="button">
+                            <FileText size={14} aria-hidden="true" />
+                            <span>{source.title}</span>
+                            <small>{source.chunkId}</small>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                </div>
-              </article>
+                </article>
+              ))}
             </div>
 
             <footer className="composer-wrap">
@@ -407,7 +492,7 @@ export default function Home() {
                 </button>
               </div>
 
-              <form className="composer">
+              <form className="composer" onSubmit={handleQuestionSubmit}>
                 <button
                   className="composer-icon"
                   onClick={() => uploadInputRef.current?.click()}
@@ -418,9 +503,11 @@ export default function Home() {
                 </button>
                 <textarea
                   aria-label="질문 입력"
+                  onChange={(event) => setComposerValue(event.target.value)}
                   placeholder="이번 발표에서 CloudWatch랑 SQS를 왜 썼는지 짧게 설명해줘"
+                  value={composerValue}
                 />
-                <button className="send-button" type="button" title="보내기">
+                <button className="send-button" disabled={!composerValue.trim()} type="submit" title="보내기">
                   <Send size={17} aria-hidden="true" />
                 </button>
               </form>

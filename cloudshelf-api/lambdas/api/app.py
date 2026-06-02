@@ -46,8 +46,16 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
             return _json({"job": _get_job_with_events(_user_id(event), job_id)})
 
         if route == ("GET", "/search"):
-            query = (event.get("queryStringParameters") or {}).get("q", "")
-            return _json({"results": _search_chunks(_user_id(event), query)})
+            parameters = event.get("queryStringParameters") or {}
+            return _json(
+                {
+                    "results": _search_chunks(
+                        _user_id(event),
+                        parameters.get("q", ""),
+                        parameters.get("collection"),
+                    )
+                }
+            )
 
         if route == ("POST", "/questions"):
             return _json(_enqueue_question_job(_user_id(event), _body(event)), status=202)
@@ -202,7 +210,7 @@ def _list_job_events(user_id: str, job_id: str) -> list[dict[str, Any]]:
     return [_clean_item(item) for item in response.get("Items", [])]
 
 
-def _search_chunks(user_id: str, query: str) -> list[dict[str, Any]]:
+def _search_chunks(user_id: str, query: str, collection: str | None = None) -> list[dict[str, Any]]:
     if not query.strip():
         return []
 
@@ -214,6 +222,8 @@ def _search_chunks(user_id: str, query: str) -> list[dict[str, Any]]:
     terms = {term.lower() for term in query.split() if len(term) > 1}
     ranked = []
     for item in response.get("Items", []):
+        if collection and item.get("collection") != collection:
+            continue
         text = item.get("text", "")
         haystack = text.lower()
         score = sum(1 for term in terms if term in haystack)
@@ -237,35 +247,38 @@ def _enqueue_question_job(user_id: str, body: dict[str, Any]) -> dict[str, Any]:
     question = body.get("question", "").strip()
     if not question:
         raise ValueError("question is required")
+    collection = body.get("collection")
 
     job_id = f"job-{uuid.uuid4().hex[:12]}"
     now = _now()
-    table.put_item(
-        Item={
-            "pk": f"USER#{user_id}",
-            "sk": f"JOB#{job_id}",
-            "type": "JOB",
-            "jobId": job_id,
-            "userId": user_id,
-            "jobType": "QUESTION_ANSWER",
-            "question": question,
-            "status": "QUEUED",
-            "createdAt": now,
-            "updatedAt": now,
-        }
-    )
+    item = {
+        "pk": f"USER#{user_id}",
+        "sk": f"JOB#{job_id}",
+        "type": "JOB",
+        "jobId": job_id,
+        "userId": user_id,
+        "jobType": "QUESTION_ANSWER",
+        "question": question,
+        "status": "QUEUED",
+        "createdAt": now,
+        "updatedAt": now,
+    }
+    if collection:
+        item["collection"] = collection
+    table.put_item(Item=item)
+    message = {"jobId": job_id, "jobType": "QUESTION_ANSWER", "userId": user_id, "question": question}
+    if collection:
+        message["collection"] = collection
     sqs.send_message(
         QueueUrl=QUEUE_URL,
-        MessageBody=json.dumps(
-            {"jobId": job_id, "jobType": "QUESTION_ANSWER", "userId": user_id, "question": question}
-        ),
+        MessageBody=json.dumps(message),
     )
     _emit_job_event(
         user_id,
         job_id,
         "job.queued",
         "질문 답변 작업이 대기열에 들어갔습니다.",
-        {"questionPreview": question[:120]},
+        {"questionPreview": question[:120], "collection": collection or "ALL"},
     )
     return {"jobId": job_id, "status": "QUEUED"}
 

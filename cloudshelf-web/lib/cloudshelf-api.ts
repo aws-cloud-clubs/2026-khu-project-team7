@@ -14,6 +14,24 @@ export type UploadResult = {
   mode: "api" | "demo";
 };
 
+export type QuestionProgress = {
+  message: string;
+};
+
+export type QuestionSource = {
+  chunkId: string;
+  documentId: string;
+  score?: number;
+  text?: string;
+  title: string;
+};
+
+export type QuestionResult = {
+  answer: string;
+  mode: "api" | "demo";
+  sources: QuestionSource[];
+};
+
 type UploadUrlResponse = {
   documentId: string;
   uploadUrl: string;
@@ -25,8 +43,10 @@ type ProcessDocumentResponse = {
 
 type JobResponse = {
   job: {
+    answer?: string;
     error?: string;
     phase?: string;
+    sources?: QuestionSource[];
     status: "QUEUED" | "PROCESSING" | "DONE" | "FAILED";
   } | null;
 };
@@ -76,7 +96,9 @@ export async function uploadDocument(
     method: "POST"
   });
 
-  await waitForJob(processJob.jobId, onProgress);
+  await waitForJob(processJob.jobId, (message) => {
+    onProgress({ message, phase: "processing" });
+  });
   const document = await request<DocumentResponse>(`/documents/${upload.documentId}`);
 
   return {
@@ -86,23 +108,43 @@ export async function uploadDocument(
   };
 }
 
-async function waitForJob(jobId: string, onProgress: (progress: UploadProgress) => void) {
+export async function askQuestion(
+  question: string,
+  folderName: string | undefined,
+  onProgress: (progress: QuestionProgress) => void
+): Promise<QuestionResult> {
+  if (!API_URL) {
+    return simulateQuestion(question, folderName, onProgress);
+  }
+
+  onProgress({ message: "질문을 대기열에 담는 중" });
+  const questionJob = await request<ProcessDocumentResponse>("/questions", {
+    body: JSON.stringify({ collection: folderName, question }),
+    method: "POST"
+  });
+  const job = await waitForJob(questionJob.jobId, (message) => onProgress({ message }));
+
+  return {
+    answer: job.answer || "답변을 만들지 못했어요. 잠시 뒤 다시 질문해 주세요.",
+    mode: "api",
+    sources: job.sources ?? []
+  };
+}
+
+async function waitForJob(jobId: string, onProgress: (message: string) => void) {
   for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt += 1) {
     const response = await request<JobResponse>(`/jobs/${jobId}`);
     if (!response.job) {
       throw new Error("Job not found");
     }
     if (response.job.status === "DONE") {
-      return;
+      return response.job;
     }
     if (response.job.status === "FAILED") {
       throw new Error(response.job.error || "Document processing failed");
     }
 
-    onProgress({
-      message: progressMessage(response.job.phase),
-      phase: response.job.status === "QUEUED" ? "queued" : "processing"
-    });
+    onProgress(progressMessage(response.job.phase));
     await wait(POLL_INTERVAL_MS);
   }
 
@@ -123,6 +165,33 @@ async function simulateUpload(file: File, onProgress: (progress: UploadProgress)
   return { chunkCount, documentId, mode: "demo" };
 }
 
+async function simulateQuestion(
+  question: string,
+  folderName: string | undefined,
+  onProgress: (progress: QuestionProgress) => void
+): Promise<QuestionResult> {
+  onProgress({ message: "질문을 대기열에 담는 중" });
+  await wait(550);
+  onProgress({ message: folderName ? `${folderName} 자료를 찾는 중` : "전체 자료를 찾는 중" });
+  await wait(900);
+  onProgress({ message: "근거를 바탕으로 답변하는 중" });
+  await wait(1_100);
+
+  const scope = folderName ? `${folderName} 폴더` : "전체 자료";
+  return {
+    answer: `${scope}에서 질문과 관련된 자료를 찾았어요. 지금은 로컬 데모 모드라 예시 답변을 보여주고 있습니다. AWS API를 연결하면 업로드한 chunk를 검색한 뒤 Bedrock이 실제 답변을 생성합니다.`,
+    mode: "demo",
+    sources: [
+      {
+        chunkId: "demo-chunk-001",
+        documentId: "demo-document",
+        text: question,
+        title: folderName ? `${folderName} 학습 자료` : "CloudShelf 학습 자료"
+      }
+    ]
+  };
+}
+
 function progressMessage(phase?: string) {
   if (phase === "FETCHING_DOCUMENT") {
     return "파일 불러오는 중";
@@ -132,6 +201,15 @@ function progressMessage(phase?: string) {
   }
   if (phase === "EMBEDDING_CHUNKS") {
     return "기억에 담는 중";
+  }
+  if (phase === "LOADING_MEMORY") {
+    return "자료를 불러오는 중";
+  }
+  if (phase === "RETRIEVING_SOURCES") {
+    return "관련 근거를 찾는 중";
+  }
+  if (phase === "GENERATING_ANSWER") {
+    return "근거를 바탕으로 답변하는 중";
   }
   return "읽는 중";
 }

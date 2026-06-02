@@ -57,6 +57,7 @@ def _ingest_document(message: dict[str, Any]) -> None:
     object_key = message["objectKey"]
     document = _get_document(user_id, document_id)
     title = document.get("title", object_key.split("/")[-1])
+    collection = document.get("collection", "default")
 
     _set_document_status(user_id, document_id, "PROCESSING")
     _set_job_status(user_id, job_id, "PROCESSING", {"phase": "FETCHING_DOCUMENT"})
@@ -92,6 +93,7 @@ def _ingest_document(message: dict[str, Any]) -> None:
                 "userId": user_id,
                 "documentId": document_id,
                 "chunkId": chunk_id,
+                "collection": collection,
                 "title": title,
                 "text": chunk,
                 "embedding": [_decimal(value) for value in embedding],
@@ -124,14 +126,15 @@ def _answer_question(message: dict[str, Any]) -> None:
     user_id = message["userId"]
     job_id = message["jobId"]
     question = message["question"]
+    collection = message.get("collection")
     _set_job_status(user_id, job_id, "PROCESSING", {"phase": "LOADING_MEMORY"})
-    chunks = _load_chunks(user_id)
+    chunks = _load_chunks(user_id, collection)
     _emit_job_event(
         user_id,
         job_id,
         "question.memory_loaded",
         "사용자 도서관의 chunk 기억을 불러왔습니다.",
-        {"chunkCount": len(chunks)},
+        {"chunkCount": len(chunks), "collection": collection or "ALL"},
     )
     _set_job_status(user_id, job_id, "PROCESSING", {"phase": "RETRIEVING_SOURCES"})
     query_embedding = _embed_text(question)
@@ -227,13 +230,16 @@ def _hash_embedding(text: str, dimensions: int = 64) -> list[float]:
     return [value / norm for value in vector]
 
 
-def _load_chunks(user_id: str) -> list[dict[str, Any]]:
+def _load_chunks(user_id: str, collection: str | None = None) -> list[dict[str, Any]]:
     response = table.query(
         KeyConditionExpression="pk = :pk AND begins_with(sk, :sk)",
         ExpressionAttributeValues={":pk": f"USER#{user_id}", ":sk": "CHUNK#"},
         Limit=500,
     )
-    return response.get("Items", [])
+    chunks = response.get("Items", [])
+    if collection:
+        chunks = [chunk for chunk in chunks if chunk.get("collection") == collection]
+    return chunks
 
 
 def _rank_chunks(query_embedding: list[float], chunks: list[dict[str, Any]]) -> list[tuple[float, dict[str, Any]]]:

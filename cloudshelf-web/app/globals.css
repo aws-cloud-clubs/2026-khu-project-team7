@@ -346,6 +346,11 @@ h1 {
   min-height: 0;
   overflow: auto;
   padding: 40px 24px 24px;
+  scrollbar-width: none;
+}
+
+.chat-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .empty-state,
@@ -439,6 +444,10 @@ h2 {
   font-size: 15px;
   line-height: 1.75;
   margin: 0;
+}
+
+.message-body .error-message {
+  color: #b42318;
 }
 
 .user-message .message-body p {
@@ -727,6 +736,11 @@ h2 {
 
 .send-button:hover {
   background: #111111;
+}
+
+.send-button:disabled {
+  background: #d8d6d1;
+  cursor: default;
 }
 
 @keyframes thought-blink {
