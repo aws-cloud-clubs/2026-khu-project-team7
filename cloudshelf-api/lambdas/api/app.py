@@ -8,7 +8,12 @@ from typing import Any
 
 import boto3
 
-s3 = boto3.client("s3")
+AWS_REGION = os.environ.get("AWS_REGION", "ap-northeast-2")
+s3 = boto3.client(
+    "s3",
+    region_name=AWS_REGION,
+    endpoint_url=f"https://s3.{AWS_REGION}.amazonaws.com",
+)
 sqs = boto3.client("sqs")
 dynamodb = boto3.resource("dynamodb")
 

@@ -125,7 +125,7 @@ class LambdaHarness:
         )
 
         fake_boto3 = SimpleNamespace(
-            client=lambda service: {
+            client=lambda service, **_kwargs: {
                 "bedrock-runtime": self.bedrock,
                 "s3": self.s3,
                 "sqs": self.sqs,
