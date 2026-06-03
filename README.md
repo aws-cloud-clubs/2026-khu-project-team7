@@ -36,15 +36,3 @@ flowchart LR
 
 - `cloudshelf-web`: Vercel에 배포하는 Next.js 프론트엔드
 - `cloudshelf-api`: CDK, API Gateway, Lambda, S3, DynamoDB, SQS, Bedrock 기반 백엔드
-
-## 핵심 흐름
-
-1. 사용자가 PDF, TXT, MD 자료를 업로드합니다.
-2. API Lambda가 업로드 URL을 발급하고 처리 작업을 SQS에 넣습니다.
-3. Worker Lambda가 자료를 추출, chunking, embedding하여 DynamoDB에 저장합니다.
-4. 질문이 들어오면 관련 chunk를 검색하고 Claude Haiku가 출처 기반 답변을 생성합니다.
-5. CloudWatch Dashboard와 Alarm으로 API, Worker, Queue 상태를 관찰합니다.
-
-## 보안 메모
-
-Vercel 프론트는 같은 출처의 `/api/cloudshelf/*` 프록시를 통해 AWS API Gateway와 HTTPS로 통신합니다. API Gateway 직접 호출은 공유 secret이 없으면 차단되며, 실제 `.env.local`, Vercel 프로젝트 링크, 개인 운영 문서는 Git에 올리지 않습니다.
