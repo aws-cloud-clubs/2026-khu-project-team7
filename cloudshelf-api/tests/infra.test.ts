@@ -155,4 +155,23 @@ reservedConcurrencyTemplate.hasResourceProperties("AWS::Lambda::Function", {
   ReservedConcurrentExecutions: 20
 });
 
+const protectedApiApp = new cdk.App({
+  context: {
+    apiSharedSecret: "proxy-secret",
+    bundlePythonDeps: "false"
+  }
+});
+const protectedApiTemplate = Template.fromStack(new CloudShelfStack(protectedApiApp, "CloudShelfProtectedApiTest"));
+protectedApiTemplate.hasResourceProperties(
+  "AWS::Lambda::Function",
+  Match.objectLike({
+    Environment: {
+      Variables: Match.objectLike({
+        API_SHARED_SECRET: "proxy-secret"
+      })
+    },
+    FunctionName: "cloudshelf-api"
+  })
+);
+
 console.log("CloudShelf CDK assertions passed");

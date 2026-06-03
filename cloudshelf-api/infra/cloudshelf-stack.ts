@@ -19,6 +19,7 @@ export class CloudShelfStack extends Stack {
     super(scope, id, props);
 
     const retainData = this.node.tryGetContext("retainData") === "true";
+    const apiSharedSecret = this.node.tryGetContext("apiSharedSecret");
     const workerReservedConcurrencyContext = this.node.tryGetContext("workerReservedConcurrency");
     const workerReservedConcurrency =
       workerReservedConcurrencyContext === undefined
@@ -91,7 +92,10 @@ export class CloudShelfStack extends Stack {
       code: lambda.Code.fromAsset(path.join(__dirname, "../lambdas/api")),
       timeout: Duration.seconds(20),
       memorySize: 512,
-      environment: commonEnvironment,
+      environment: {
+        ...commonEnvironment,
+        ...(apiSharedSecret ? { API_SHARED_SECRET: String(apiSharedSecret) } : {})
+      },
       logGroup: apiLogGroup
     });
 

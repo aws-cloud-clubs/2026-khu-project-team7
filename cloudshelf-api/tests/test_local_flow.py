@@ -144,10 +144,10 @@ class LambdaHarness:
         spec.loader.exec_module(module)
         return module
 
-    def request(self, method, path, body=None, query=None):
+    def request(self, method, path, body=None, query=None, headers=None):
         event = {
             "body": json.dumps(body) if body is not None else None,
-            "headers": {"x-cloudshelf-user": "student-1"},
+            "headers": {"x-cloudshelf-user": "student-1", **(headers or {})},
             "queryStringParameters": query,
             "rawPath": path,
             "requestContext": {"http": {"method": method}},
@@ -180,6 +180,21 @@ class LambdaHarness:
 class CloudShelfLocalFlowTest(unittest.TestCase):
     def setUp(self):
         self.harness = LambdaHarness()
+
+    def test_shared_secret_blocks_direct_api_calls_when_configured(self):
+        self.harness.api.API_SHARED_SECRET = "proxy-secret"
+
+        status, payload = self.harness.request("GET", "/documents")
+        self.assertEqual(status, 401)
+        self.assertEqual(payload["message"], "unauthorized")
+
+        status, payload = self.harness.request(
+            "GET",
+            "/documents",
+            headers={"x-cloudshelf-api-secret": "proxy-secret"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["documents"], [])
 
     def test_document_question_and_note_flow(self):
         cloud_document_id = self.harness.upload(

@@ -80,6 +80,10 @@ All requests may send `x-cloudshelf-user`. The MVP defaults to `demo-user`
 when the header is absent. Production authentication is intentionally not part
 of the current backend.
 
+Set `API_SHARED_SECRET` on the API Lambda to require the
+`x-cloudshelf-api-secret` header for all data routes. `/health` and CORS
+preflight remain public so deployment checks and browsers can still work.
+
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/health` | API health check |

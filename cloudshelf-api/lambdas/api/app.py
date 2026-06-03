@@ -21,6 +21,7 @@ BUCKET = os.environ["DOCUMENTS_BUCKET"]
 TABLE_NAME = os.environ["LIBRARY_TABLE"]
 QUEUE_URL = os.environ["AGENT_QUEUE_URL"]
 DEFAULT_USER_ID = os.environ.get("DEFAULT_USER_ID", "demo-user")
+API_SHARED_SECRET = os.environ.get("API_SHARED_SECRET")
 ALLOWED_FILE_SUFFIXES = {".md", ".pdf", ".txt"}
 MAX_COLLECTION_LENGTH = 80
 MAX_FILE_NAME_LENGTH = 180
@@ -45,6 +46,8 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
 
         if route == ("GET", "/health"):
             return _json({"ok": True, "service": "cloudshelf-api"})
+
+        _authorize(event)
 
         if route == ("GET", "/documents"):
             return _json({"documents": _list_documents(_user_id(event))})
@@ -113,6 +116,15 @@ def _body(event: dict[str, Any]) -> dict[str, Any]:
 def _user_id(event: dict[str, Any]) -> str:
     headers = event.get("headers") or {}
     return headers.get("x-cloudshelf-user") or DEFAULT_USER_ID
+
+
+def _authorize(event: dict[str, Any]) -> None:
+    if not API_SHARED_SECRET:
+        return
+
+    headers = {key.lower(): value for key, value in (event.get("headers") or {}).items()}
+    if headers.get("x-cloudshelf-api-secret") != API_SHARED_SECRET:
+        raise ClientError("unauthorized", status=401)
 
 
 def _list_documents(user_id: str) -> list[dict[str, Any]]:
