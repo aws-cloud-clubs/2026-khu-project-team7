@@ -240,6 +240,25 @@ class CloudShelfLocalFlowTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(notes_payload["notes"][0]["noteId"], note_payload["note"]["noteId"])
 
+    def test_source_selection_keeps_multiple_documents_visible(self):
+        ranked = [
+            (0.99, {"documentId": "doc-a", "chunkId": "chunk-0001"}),
+            (0.98, {"documentId": "doc-a", "chunkId": "chunk-0002"}),
+            (0.97, {"documentId": "doc-a", "chunkId": "chunk-0003"}),
+            (0.96, {"documentId": "doc-a", "chunkId": "chunk-0004"}),
+            (0.80, {"documentId": "doc-b", "chunkId": "chunk-0001"}),
+            (0.79, {"documentId": "doc-b", "chunkId": "chunk-0002"}),
+        ]
+
+        selected = self.harness.worker._select_sources(ranked, 5)
+
+        self.assertEqual(len(selected), 5)
+        self.assertIn("doc-b", {chunk["documentId"] for _score, chunk in selected})
+        self.assertLessEqual(
+            sum(1 for _score, chunk in selected if chunk["documentId"] == "doc-a"),
+            self.harness.worker.MAX_SOURCES_PER_DOCUMENT,
+        )
+
     def test_upload_validation_and_completion_check(self):
         status, payload = self.harness.request(
             "POST",

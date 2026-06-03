@@ -136,7 +136,11 @@ export class CloudShelfStack extends Stack {
         TEXT_MODEL_ID: "anthropic.claude-3-haiku-20240307-v1:0",
         MAX_DOCUMENT_BYTES: "20971520",
         MAX_DOCUMENT_CHUNKS: "800",
-        MAX_LIBRARY_CHUNKS: "3000"
+        MAX_LIBRARY_CHUNKS: "3000",
+        CHUNK_SIZE: "1200",
+        CHUNK_OVERLAP: "180",
+        ANSWER_SOURCE_LIMIT: "5",
+        MAX_SOURCES_PER_DOCUMENT: "3"
       },
       logGroup: workerLogGroup
     });
@@ -164,7 +168,7 @@ export class CloudShelfStack extends Stack {
 
     const httpApi = new apigwv2.HttpApi(this, "HttpApi", {
       corsPreflight: {
-        allowHeaders: ["Content-Type", "Authorization", "x-cloudshelf-user"],
+        allowHeaders: ["Content-Type", "Authorization", "x-cloudshelf-user", "x-cloudshelf-api-secret"],
         allowMethods: [
           apigwv2.CorsHttpMethod.GET,
           apigwv2.CorsHttpMethod.POST,

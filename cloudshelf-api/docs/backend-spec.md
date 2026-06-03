@@ -68,7 +68,7 @@ POST /questions
   -> API stores JOB row and sends QUESTION_ANSWER to SQS
   -> Worker loads chunks from the selected collection, or the whole library
   -> Worker embeds the question and ranks chunks by cosine similarity
-  -> Worker sends only the top five chunks to Bedrock
+  -> Worker sends only the top five diverse chunks to Bedrock
   -> Worker stores the answer and source excerpts in the JOB row
 GET /jobs/{jobId}
   -> frontend polls until DONE or FAILED
@@ -159,10 +159,11 @@ All records use `pk = USER#{userId}`.
 | --- | --- |
 | Accepted files | `.pdf`, `.txt`, `.md` |
 | Maximum file bytes | `20 MiB` |
-| Chunk size | `900` characters |
-| Chunk overlap | `160` characters |
+| Chunk size | `1200` characters |
+| Chunk overlap | `180` characters |
 | Maximum chunks per document | `800` |
 | Maximum loaded library chunks per question | `3000` |
+| Answer sources | `5` chunks, up to `3` chunks per document before fill-in |
 | Maximum question length | `1000` characters |
 | Maximum note length | `4000` characters |
 | Worker Lambda timeout | `15 minutes` |
@@ -206,6 +207,17 @@ SQS partial batch failures are returned by the Worker handler. A failed job can
 therefore appear in structured Worker logs and retry through SQS while the
 Lambda `Errors` metric stays at zero. Inspect the Worker logs and DLQ metrics
 alongside the Lambda error metric.
+
+## Load Test Scenarios
+
+k6 scripts live in `load-tests/`.
+
+| Requirement | Script | Notes |
+| --- | --- | --- |
+| Basic load, 50 concurrent users for 5 minutes | `load-tests/baseline.js` | Uses `GET /documents`; threshold avg `< 500ms`, error rate `< 1%` |
+| Spike, 10 users to 200 users then back to 10 | `load-tests/spike.js` | Uses Lambda/API Gateway scaling; threshold error rate `< 5%` |
+| Trending scenario: morning traffic after batch | `load-tests/morning-ramp.js` | Low-cost ramp-up read scenario for graph capture |
+| Optional AI inference burst | `load-tests/ai-inference-optional.js` | Queues real question jobs; run intentionally because Bedrock cost increases |
 
 ## MVP Teardown
 

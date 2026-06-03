@@ -23,6 +23,10 @@ TEXT_MODEL_ID = os.environ.get("TEXT_MODEL_ID", "anthropic.claude-3-haiku-202403
 MAX_DOCUMENT_BYTES = int(os.environ.get("MAX_DOCUMENT_BYTES", "20971520"))
 MAX_DOCUMENT_CHUNKS = int(os.environ.get("MAX_DOCUMENT_CHUNKS", "800"))
 MAX_LIBRARY_CHUNKS = int(os.environ.get("MAX_LIBRARY_CHUNKS", "3000"))
+CHUNK_SIZE = int(os.environ.get("CHUNK_SIZE", "1200"))
+CHUNK_OVERLAP = int(os.environ.get("CHUNK_OVERLAP", "180"))
+ANSWER_SOURCE_LIMIT = int(os.environ.get("ANSWER_SOURCE_LIMIT", "5"))
+MAX_SOURCES_PER_DOCUMENT = int(os.environ.get("MAX_SOURCES_PER_DOCUMENT", "3"))
 
 table = dynamodb.Table(TABLE_NAME)
 
@@ -45,6 +49,7 @@ def _process_record(record: dict[str, Any]) -> None:
     job_type = message.get("jobType")
     user_id = message["userId"]
     job_id = message["jobId"]
+    started_at = _now_ms()
 
     try:
         _set_job_status(user_id, job_id, "PROCESSING", {"phase": "STARTED"})
@@ -56,13 +61,20 @@ def _process_record(record: dict[str, Any]) -> None:
         else:
             raise ValueError(f"Unsupported job type: {job_type}")
         _set_job_status(user_id, job_id, "DONE")
-        _emit_job_event(user_id, job_id, "job.done", "작업이 완료되었습니다.", {"jobType": job_type})
+        _emit_job_event(
+            user_id,
+            job_id,
+            "job.done",
+            "작업이 완료되었습니다.",
+            {"jobType": job_type, "durationMs": _now_ms() - started_at},
+        )
     except Exception as exc:
         _set_job_status(user_id, job_id, "FAILED", {"error": str(exc)})
         if document_id := message.get("documentId"):
             _set_document_status(user_id, document_id, "FAILED", str(exc))
-        _emit_job_event(user_id, job_id, "job.failed", "작업 처리 중 오류가 발생했습니다.", {"error": str(exc)})
-        _log("worker.error", {"jobId": job_id, "jobType": job_type, "error": str(exc)})
+        failure_payload = {"error": str(exc), "durationMs": _now_ms() - started_at}
+        _emit_job_event(user_id, job_id, "job.failed", "작업 처리 중 오류가 발생했습니다.", failure_payload)
+        _log("worker.error", {"jobId": job_id, "jobType": job_type, **failure_payload})
         raise
 
 
@@ -159,7 +171,7 @@ def _answer_question(message: dict[str, Any]) -> None:
     )
     _set_job_status(user_id, job_id, "PROCESSING", {"phase": "RETRIEVING_SOURCES"})
     query_embedding = _embed_text(question)
-    ranked = _rank_chunks(query_embedding, chunks)[:5]
+    ranked = _select_sources(_rank_chunks(query_embedding, chunks), ANSWER_SOURCE_LIMIT)
     _emit_job_event(
         user_id,
         job_id,
@@ -206,10 +218,12 @@ def _extract_text(raw: bytes, file_name: str) -> str:
     return raw.decode("utf-8", errors="ignore")
 
 
-def _chunk_text(text: str, chunk_size: int = 900, overlap: int = 160) -> list[str]:
+def _chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
     cleaned = re.sub(r"\s+", " ", text).strip()
     if not cleaned:
         raise ValueError("document does not contain extractable text")
+    if chunk_size <= overlap:
+        raise ValueError("chunk size must be greater than overlap")
 
     chunks = []
     start = 0
@@ -269,6 +283,35 @@ def _rank_chunks(query_embedding: list[float], chunks: list[dict[str, Any]]) -> 
     return ranked
 
 
+def _select_sources(
+    ranked: list[tuple[float, dict[str, Any]]],
+    limit: int,
+) -> list[tuple[float, dict[str, Any]]]:
+    selected = []
+    per_document: dict[str, int] = {}
+
+    for score, chunk in ranked:
+        document_id = chunk.get("documentId", "")
+        if per_document.get(document_id, 0) >= MAX_SOURCES_PER_DOCUMENT:
+            continue
+        selected.append((score, chunk))
+        per_document[document_id] = per_document.get(document_id, 0) + 1
+        if len(selected) >= limit:
+            break
+
+    if len(selected) < limit:
+        selected_keys = {(item.get("documentId"), item.get("chunkId")) for _score, item in selected}
+        for score, chunk in ranked:
+            key = (chunk.get("documentId"), chunk.get("chunkId"))
+            if key in selected_keys:
+                continue
+            selected.append((score, chunk))
+            if len(selected) >= limit:
+                break
+
+    return selected
+
+
 def _cosine(a: list[float], b: list[float]) -> float:
     if not a or not b:
         return 0.0
@@ -299,7 +342,8 @@ def _generate_answer(question: str, ranked: list[tuple[float, dict[str, Any]]]) 
                                 "role": "user",
                                 "content": (
                                     "너는 CloudShelf의 개인 지식 회상 에이전트야. "
-                                    "아래 근거 안에서만 답하고, 관련 출처 번호를 함께 언급해.\n\n"
+                                    "아래 근거 안에서만 답하고, 관련 출처 번호를 함께 언급해. "
+                                    "여러 자료가 함께 등장하면 공통점과 차이점을 나눠서 설명해.\n\n"
                                     f"질문: {question}\n\n근거:\n{context}"
                                 ),
                             }

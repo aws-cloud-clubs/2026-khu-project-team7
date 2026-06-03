@@ -33,6 +33,16 @@ budget notification email when deploying:
 npm run deploy -- --profile cloudshelf -c budgetEmail=you@example.com
 ```
 
+When direct API calls are protected, pass the same shared secret used by the
+Vercel proxy:
+
+```bash
+npm run deploy -- \
+  --profile cloudshelf \
+  -c budgetEmail=you@example.com \
+  -c apiSharedSecret="$CLOUDSHELF_API_SECRET"
+```
+
 Docker Desktop must be running during deployment so CDK can bundle `pypdf`.
 The Worker uses account-managed Lambda concurrency by default. After raising a
 new account's Lambda quota, add `-c workerReservedConcurrency=20` only when a
@@ -62,7 +72,22 @@ After deployment, run the real AWS smoke test once:
 ```bash
 python3 scripts/smoke_test.py \
   --api-url https://example.execute-api.ap-northeast-2.amazonaws.com \
-  --file tests/fixtures/cloud_computing.md
+  --file tests/fixtures/cloud_computing.md \
+  --api-secret "$CLOUDSHELF_API_SECRET"
+```
+
+Run the required k6 scenarios from this directory after deployment:
+
+```bash
+k6 run load-tests/baseline.js
+k6 run load-tests/spike.js
+k6 run load-tests/morning-ramp.js
+```
+
+Before uploading large PDFs, estimate their chunk count and rough Worker time:
+
+```bash
+python3 scripts/estimate_document.py ~/Downloads/week-07.pdf
 ```
 
 ## Runtime Flow

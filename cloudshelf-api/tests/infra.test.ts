@@ -63,6 +63,10 @@ template.hasResourceProperties(
         MAX_DOCUMENT_BYTES: "20971520",
         MAX_DOCUMENT_CHUNKS: "800",
         MAX_LIBRARY_CHUNKS: "3000",
+        CHUNK_SIZE: "1200",
+        CHUNK_OVERLAP: "180",
+        ANSWER_SOURCE_LIMIT: "5",
+        MAX_SOURCES_PER_DOCUMENT: "3",
         USE_BEDROCK: "true"
       })
     },
@@ -75,6 +79,12 @@ template.hasResourceProperties(
 template.hasResourceProperties("AWS::Lambda::EventSourceMapping", {
   BatchSize: 1,
   FunctionResponseTypes: ["ReportBatchItemFailures"]
+});
+
+template.hasResourceProperties("AWS::ApiGatewayV2::Api", {
+  CorsConfiguration: {
+    AllowHeaders: ["Content-Type", "Authorization", "x-cloudshelf-user", "x-cloudshelf-api-secret"]
+  }
 });
 
 template.hasResourceProperties("AWS::Budgets::Budget", {
