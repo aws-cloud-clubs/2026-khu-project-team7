@@ -4,7 +4,7 @@ import { type FormEvent, useState } from "react";
 import { Lock, LogIn } from "lucide-react";
 
 export default function LoginPage() {
-  const [email, setEmail] = useState("your-email@example.com");
+  const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [password, setPassword] = useState("");

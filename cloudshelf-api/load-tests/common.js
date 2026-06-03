@@ -2,7 +2,7 @@ import http from "k6/http";
 import { check } from "k6";
 
 export const apiUrl = (__ENV.CLOUDSHELF_API_URL || "").replace(/\/$/, "");
-export const userId = __ENV.CLOUDSHELF_USER_ID || "your-email@example.com";
+export const userId = __ENV.CLOUDSHELF_USER_ID || "load-test-user@example.com";
 export const apiSecret = __ENV.CLOUDSHELF_API_SECRET || "";
 
 export function ensureConfig() {
