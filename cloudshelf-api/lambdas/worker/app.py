@@ -160,6 +160,7 @@ def _answer_question(message: dict[str, Any]) -> None:
     job_id = message["jobId"]
     question = message["question"]
     collection = message.get("collection")
+    history = _validate_history(message.get("history", []))
     _set_job_status(user_id, job_id, "PROCESSING", {"phase": "LOADING_MEMORY"})
     chunks = _load_chunks(user_id, collection)
     _emit_job_event(
@@ -170,7 +171,7 @@ def _answer_question(message: dict[str, Any]) -> None:
         {"chunkCount": len(chunks), "collection": collection or "ALL"},
     )
     _set_job_status(user_id, job_id, "PROCESSING", {"phase": "RETRIEVING_SOURCES"})
-    query_embedding = _embed_text(question)
+    query_embedding = _embed_text(_retrieval_query(question, history))
     ranked = _select_sources(_rank_chunks(query_embedding, chunks), ANSWER_SOURCE_LIMIT)
     _emit_job_event(
         user_id,
@@ -180,7 +181,7 @@ def _answer_question(message: dict[str, Any]) -> None:
         {"sourceCount": len(ranked)},
     )
     _set_job_status(user_id, job_id, "PROCESSING", {"phase": "GENERATING_ANSWER"})
-    answer = _generate_answer(question, ranked)
+    answer = _generate_answer(question, ranked, history)
 
     table.update_item(
         Key={"pk": f"USER#{user_id}", "sk": f"JOB#{job_id}"},
@@ -201,6 +202,27 @@ def _answer_question(message: dict[str, Any]) -> None:
         },
     )
     _log("question.answered", {"userId": user_id, "jobId": job_id, "sourceCount": len(ranked)})
+
+
+def _validate_history(raw_history: Any) -> list[dict[str, str]]:
+    if not isinstance(raw_history, list):
+        return []
+    turns = []
+    for item in raw_history:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        content = str(item.get("content", "")).strip()
+        if role in {"assistant", "user"} and content:
+            turns.append({"role": role, "content": content[:1200]})
+    return turns[-6:]
+
+
+def _retrieval_query(question: str, history: list[dict[str, str]]) -> str:
+    if not history:
+        return question
+    recent_context = " ".join(turn["content"] for turn in history[-3:])
+    return f"{recent_context} {question}"
 
 
 def _extract_text(raw: bytes, file_name: str) -> str:
@@ -322,13 +344,18 @@ def _cosine(a: list[float], b: list[float]) -> float:
     return dot / (norm_a * norm_b)
 
 
-def _generate_answer(question: str, ranked: list[tuple[float, dict[str, Any]]]) -> str:
+def _generate_answer(
+    question: str,
+    ranked: list[tuple[float, dict[str, Any]]],
+    history: list[dict[str, str]] | None = None,
+) -> str:
     if not ranked:
         return "아직 연결된 자료를 찾지 못했어요. 자료를 더 업로드하거나 검색어를 바꿔보세요."
     context = "\n\n".join(
         f"[{index + 1}] {item.get('title', 'source')} / {item.get('chunkId')}\n{item.get('text', '')[:900]}"
         for index, (_score, item) in enumerate(ranked)
     )
+    conversation_context = _format_history(history or [])
     if USE_BEDROCK:
         try:
             response = bedrock.invoke_model(
@@ -342,8 +369,12 @@ def _generate_answer(question: str, ranked: list[tuple[float, dict[str, Any]]]) 
                                 "role": "user",
                                 "content": (
                                     "너는 CloudShelf의 개인 지식 회상 에이전트야. "
-                                    "아래 근거 안에서만 답하고, 관련 출처 번호를 함께 언급해. "
+                                    "최근 대화 맥락으로 지시어와 후속 질문을 해석해. "
+                                    "아래 근거를 우선 사용하고, 사용자의 요청이 일반 개념 보강을 요구하면 "
+                                    "일반 지식은 '보강 설명'이라고 분리해서 짧게 덧붙여. "
+                                    "관련 출처 번호를 함께 언급해. "
                                     "여러 자료가 함께 등장하면 공통점과 차이점을 나눠서 설명해.\n\n"
+                                    f"최근 대화:\n{conversation_context or '(없음)'}\n\n"
                                     f"질문: {question}\n\n근거:\n{context}"
                                 ),
                             }
@@ -364,6 +395,11 @@ def _generate_answer(question: str, ranked: list[tuple[float, dict[str, Any]]]) 
 
     source_titles = ", ".join(item.get("title", "자료") for _score, item in ranked[:3])
     return f"관련 자료를 찾았습니다: {source_titles}. 상위 근거 chunk를 확인해보세요."
+
+
+def _format_history(history: list[dict[str, str]]) -> str:
+    labels = {"assistant": "C", "user": "사용자"}
+    return "\n".join(f"{labels.get(turn['role'], turn['role'])}: {turn['content']}" for turn in history[-6:])
 
 
 def _get_document(user_id: str, document_id: str) -> dict[str, Any]:

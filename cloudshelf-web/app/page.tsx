@@ -11,6 +11,7 @@ import { Sidebar } from "../components/sidebar";
 import {
   askQuestion,
   createNote,
+  type ConversationHistoryTurn,
   type LibraryNote,
   listNotes,
   listDocuments,
@@ -29,6 +30,17 @@ import {
 
 const conversations: Conversation[] = [];
 const initialMessagesByThread: Record<string, ChatMessage[]> = {};
+const MAX_HISTORY_TURNS = 6;
+
+function recentConversationHistory(messages: ChatMessage[]): ConversationHistoryTurn[] {
+  return messages
+    .filter((message) => message.body && message.status !== "failed" && message.status !== "thinking")
+    .slice(-MAX_HISTORY_TURNS)
+    .map((message) => ({
+      content: message.body,
+      role: message.role
+    }));
+}
 
 export default function Home() {
   const [activeView, setActiveView] = useState<ViewMode>("chat");
@@ -216,6 +228,7 @@ export default function Home() {
       role: "assistant",
       status: "thinking"
     };
+    const history = recentConversationHistory(threadMessages);
 
     setComposerValue("");
     setMessagesByThread((currentThreads) => ({
@@ -239,6 +252,7 @@ export default function Home() {
       const result = await askQuestion(
         question,
         threadScope === "일반 대화" ? undefined : threadScope,
+        history,
         ({ message }) => updateMessage(threadKey, assistantMessageId, { progress: message })
       );
       updateMessage(threadKey, assistantMessageId, {
@@ -313,7 +327,6 @@ export default function Home() {
           <ChatThread
             composerValue={composerValue}
             onComposerChange={setComposerValue}
-            onPromptSelect={setComposerValue}
             onQuestionSubmit={handleQuestionSubmit}
             onUploadClick={() => uploadInputRef.current?.click()}
             threadMessages={threadMessages}

@@ -27,6 +27,8 @@ MAX_COLLECTION_LENGTH = 80
 MAX_FILE_NAME_LENGTH = 180
 MAX_NOTE_LENGTH = 4000
 MAX_QUESTION_LENGTH = 1000
+MAX_HISTORY_TURNS = 6
+MAX_HISTORY_CONTENT_LENGTH = 1200
 
 table = dynamodb.Table(TABLE_NAME)
 
@@ -275,6 +277,7 @@ def _enqueue_question_job(user_id: str, body: dict[str, Any]) -> dict[str, Any]:
     if len(question) > MAX_QUESTION_LENGTH:
         raise ClientError(f"question must be at most {MAX_QUESTION_LENGTH} characters")
     collection = _validate_collection(body["collection"]) if body.get("collection") else None
+    history = _validate_history(body.get("history", []))
 
     job_id = f"job-{uuid.uuid4().hex[:12]}"
     now = _now()
@@ -285,6 +288,7 @@ def _enqueue_question_job(user_id: str, body: dict[str, Any]) -> dict[str, Any]:
         "jobId": job_id,
         "userId": user_id,
         "jobType": "QUESTION_ANSWER",
+        "history": history,
         "question": question,
         "status": "QUEUED",
         "createdAt": now,
@@ -293,7 +297,13 @@ def _enqueue_question_job(user_id: str, body: dict[str, Any]) -> dict[str, Any]:
     if collection:
         item["collection"] = collection
     table.put_item(Item=item)
-    message = {"jobId": job_id, "jobType": "QUESTION_ANSWER", "userId": user_id, "question": question}
+    message = {
+        "history": history,
+        "jobId": job_id,
+        "jobType": "QUESTION_ANSWER",
+        "question": question,
+        "userId": user_id,
+    }
     if collection:
         message["collection"] = collection
     sqs.send_message(
@@ -305,9 +315,27 @@ def _enqueue_question_job(user_id: str, body: dict[str, Any]) -> dict[str, Any]:
         job_id,
         "job.queued",
         "질문 답변 작업이 대기열에 들어갔습니다.",
-        {"questionPreview": question[:120], "collection": collection or "ALL"},
+        {"questionPreview": question[:120], "collection": collection or "ALL", "historyTurns": len(history)},
     )
     return {"jobId": job_id, "status": "QUEUED"}
+
+
+def _validate_history(raw_history: Any) -> list[dict[str, str]]:
+    if raw_history is None:
+        return []
+    if not isinstance(raw_history, list):
+        raise ClientError("history must be an array")
+
+    turns = []
+    for item in raw_history[-MAX_HISTORY_TURNS:]:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        content = str(item.get("content", "")).strip()
+        if role not in {"assistant", "user"} or not content:
+            continue
+        turns.append({"role": role, "content": content[:MAX_HISTORY_CONTENT_LENGTH]})
+    return turns
 
 
 def _create_note(user_id: str, body: dict[str, Any]) -> dict[str, Any]:

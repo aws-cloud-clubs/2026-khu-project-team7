@@ -199,8 +199,7 @@ h1 {
 .workspace-title p,
 .document-item small,
 .block-heading,
-.upload-panel span,
-.source-list small {
+.upload-panel span {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.35;
@@ -221,8 +220,6 @@ h1 {
 .upload-drop,
 .scope-button,
 .scope-pill,
-.quick-prompts button,
-.source-list button,
 .composer-meta button,
 .composer-icon,
 .send-button {
@@ -260,8 +257,6 @@ h1 {
 .upload-drop:hover,
 .scope-button:hover,
 .scope-pill:hover,
-.quick-prompts button:hover,
-.source-list button:hover,
 .composer-meta button:hover,
 .composer-icon:hover {
   background: var(--surface-hover);
@@ -447,7 +442,6 @@ h1 {
 }
 
 .empty-state,
-.quick-prompts,
 .message {
   width: min(100%, 960px);
 }
@@ -483,22 +477,6 @@ h2 {
   line-height: 1.55;
   margin: 10px auto 0;
   max-width: 470px;
-}
-
-.quick-prompts {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0 auto 14px;
-}
-
-.quick-prompts button {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: #4c4945;
-  min-height: 48px;
-  padding: 10px;
-  text-align: left;
 }
 
 .message {
@@ -570,30 +548,72 @@ h2 {
   width: 7px;
 }
 
-.source-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.source-disclosure {
   margin-top: 14px;
+  max-width: 620px;
 }
 
-.source-list button {
+.source-disclosure summary {
   align-items: center;
-  border: 1px solid var(--line);
+  background: #f4f4f3;
+  border: 1px solid #e3e1dd;
   border-radius: 8px;
+  color: #625f5a;
+  cursor: pointer;
   display: inline-flex;
-  gap: 7px;
+  gap: 8px;
+  list-style: none;
+  max-width: 100%;
   min-height: 34px;
-  min-width: 0;
-  padding: 0 9px;
+  padding: 0 10px;
 }
 
-.source-list span {
+.source-disclosure summary::-webkit-details-marker {
+  display: none;
+}
+
+.source-disclosure summary span {
   font-size: 13px;
-  max-width: 160px;
+  max-width: min(320px, 48vw);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.source-disclosure summary small {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.source-detail-list {
+  border-left: 1px solid #dfddd8;
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 0 12px;
+  padding-left: 12px;
+}
+
+.source-detail-list article {
+  color: #5f5c57;
+  display: grid;
+  gap: 3px;
+}
+
+.source-detail-list strong,
+.source-detail-list small {
+  font-size: 12px;
+}
+
+.source-detail-list p {
+  color: #68645e;
+  display: -webkit-box;
+  font-size: 12px;
+  line-height: 1.55;
+  max-width: 620px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
 .conversation-home {
@@ -991,10 +1011,6 @@ h2 {
 @media (max-width: 1040px) {
   .app-shell {
     grid-template-columns: 238px minmax(0, 1fr);
-  }
-
-  .quick-prompts {
-    grid-template-columns: 1fr;
   }
 
   .start-options {

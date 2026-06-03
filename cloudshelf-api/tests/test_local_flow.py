@@ -259,6 +259,27 @@ class CloudShelfLocalFlowTest(unittest.TestCase):
             self.harness.worker.MAX_SOURCES_PER_DOCUMENT,
         )
 
+    def test_question_history_is_stored_and_queued(self):
+        status, queued = self.harness.request(
+            "POST",
+            "/questions",
+            {
+                "history": [
+                    {"role": "user", "content": "네트워크 7계층을 설명해줘"},
+                    {"role": "assistant", "content": "OSI 계층을 자료 기준으로 정리했습니다."},
+                    {"role": "system", "content": "ignored"},
+                ],
+                "question": "그럼 해싱과 관련해서 더 자세히 알려줘",
+            },
+        )
+
+        self.assertEqual(status, 202)
+        message = json.loads(self.harness.sqs.messages[-1]["MessageBody"])
+        self.assertEqual(len(message["history"]), 2)
+        self.assertEqual(message["history"][0]["role"], "user")
+        job = self.harness.table.items[("USER#student-1", f"JOB#{queued['jobId']}")]
+        self.assertEqual(message["history"], job["history"])
+
     def test_upload_validation_and_completion_check(self):
         status, payload = self.harness.request(
             "POST",

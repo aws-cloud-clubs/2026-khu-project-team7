@@ -26,6 +26,11 @@ export type QuestionProgress = {
   message: string;
 };
 
+export type ConversationHistoryTurn = {
+  content: string;
+  role: "assistant" | "user";
+};
+
 export type QuestionSource = {
   chunkId: string;
   documentId: string;
@@ -136,11 +141,12 @@ export async function uploadDocument(
 export async function askQuestion(
   question: string,
   folderName: string | undefined,
+  history: ConversationHistoryTurn[],
   onProgress: (progress: QuestionProgress) => void
 ): Promise<QuestionResult> {
   onProgress({ message: "질문을 대기열에 담는 중" });
   const questionJob = await request<ProcessDocumentResponse>("/questions", {
-    body: JSON.stringify({ collection: folderName, question }),
+    body: JSON.stringify({ collection: folderName, history, question }),
     method: "POST"
   });
   const job = await waitForJob(questionJob.jobId, (message) => onProgress({ message }), QUESTION_MAX_POLL_ATTEMPTS);

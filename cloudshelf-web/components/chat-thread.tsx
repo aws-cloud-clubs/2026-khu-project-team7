@@ -1,12 +1,12 @@
-import { type FormEvent } from "react";
+import { type FormEvent, useEffect, useRef } from "react";
 import { FilePlus2, FileText, Paperclip, Search, Send, Sparkles } from "lucide-react";
 
-import { type ChatMessage, quickPrompts } from "../lib/cloudshelf-ui";
+import { type ChatMessage } from "../lib/cloudshelf-ui";
+import { type QuestionSource } from "../lib/cloudshelf-api";
 
 type ChatThreadProps = {
   composerValue: string;
   onComposerChange: (value: string) => void;
-  onPromptSelect: (prompt: string) => void;
   onQuestionSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onUploadClick: () => void;
   threadMessages: ChatMessage[];
@@ -17,16 +17,28 @@ type ChatThreadProps = {
 export function ChatThread({
   composerValue,
   onComposerChange,
-  onPromptSelect,
   onQuestionSubmit,
   onUploadClick,
   threadMessages,
   threadScope,
   threadTitle
 }: ChatThreadProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const scrollElement = scrollRef.current;
+    if (!scrollElement) {
+      return;
+    }
+    scrollElement.scrollTo({
+      behavior: "smooth",
+      top: scrollElement.scrollHeight
+    });
+  }, [threadMessages]);
+
   return (
     <>
-      <div className="chat-scroll" aria-label="CloudShelf chat">
+      <div className="chat-scroll" aria-label="CloudShelf chat" ref={scrollRef}>
         <section className="empty-state compact">
           <div className="sparkle-mark">
             <Sparkles size={20} aria-hidden="true" />
@@ -38,14 +50,6 @@ export function ChatThread({
               : `${threadScope} 자료를 먼저 찾아보고 답합니다.`}
           </p>
         </section>
-
-        <div className="quick-prompts">
-          {quickPrompts.map((prompt) => (
-            <button key={prompt} onClick={() => onPromptSelect(prompt)} type="button">
-              {prompt}
-            </button>
-          ))}
-        </div>
 
         {threadMessages.map((message) => (
           <article className={message.role === "user" ? "message user-message" : "message assistant-message"} key={message.id}>
@@ -60,17 +64,7 @@ export function ChatThread({
                 </div>
               )}
               {message.body && <p className={message.status === "failed" ? "error-message" : undefined}>{message.body}</p>}
-              {Boolean(message.sources?.length) && (
-                <div className="source-list" aria-label="답변 출처">
-                  {message.sources?.map((source, index) => (
-                    <button key={`${source.documentId}-${source.chunkId}-${index}`} type="button">
-                      <FileText size={14} aria-hidden="true" />
-                      <span>{source.title}</span>
-                      <small>{source.chunkId}</small>
-                    </button>
-                  ))}
-                </div>
-              )}
+              <SourceDisclosure sources={message.sources ?? []} />
             </div>
           </article>
         ))}
@@ -104,5 +98,31 @@ export function ChatThread({
         </form>
       </footer>
     </>
+  );
+}
+
+function SourceDisclosure({ sources }: { sources: QuestionSource[] }) {
+  if (!sources.length) {
+    return null;
+  }
+
+  const primary = sources[0];
+  return (
+    <details className="source-disclosure">
+      <summary>
+        <FileText size={14} aria-hidden="true" />
+        <span>{primary.title}</span>
+        <small>관련 출처 {sources.length}개</small>
+      </summary>
+      <div className="source-detail-list" aria-label="답변 출처">
+        {sources.map((source, index) => (
+          <article key={`${source.documentId}-${source.chunkId}-${index}`}>
+            <strong>{source.title}</strong>
+            <small>{source.chunkId}</small>
+            {source.text && <p>{source.text}</p>}
+          </article>
+        ))}
+      </div>
+    </details>
   );
 }

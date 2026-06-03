@@ -34,12 +34,6 @@ export type ViewMode = "chat" | "library" | "notes";
 
 export const emptyFolders: FolderItem[] = [{ name: "내 자료함", documents: [] }];
 
-export const quickPrompts = [
-  "시험 전에 봐야 할 개념만 정리해줘",
-  "Lambda와 DB 연결에서 병목이 어디였지?",
-  "이 발표에서 강조할 인프라 포인트는?"
-];
-
 export function folderDocumentFromApi(document: LibraryDocument): FolderDocument {
   const type = fileTypeLabel(document.title);
   const status = document.status === "DONE" ? "ready" : document.status === "FAILED" ? "failed" : "indexing";
