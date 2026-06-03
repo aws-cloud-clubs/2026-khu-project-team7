@@ -31,6 +31,8 @@ import {
 const conversations: Conversation[] = [];
 const initialMessagesByThread: Record<string, ChatMessage[]> = {};
 const MAX_HISTORY_TURNS = 6;
+const REVEAL_CHUNK_SIZE = 18;
+const REVEAL_INTERVAL_MS = 18;
 
 function recentConversationHistory(messages: ChatMessage[]): ConversationHistoryTurn[] {
   return messages
@@ -208,6 +210,28 @@ export default function Home() {
     }));
   }
 
+  async function revealAssistantAnswer(threadId: string, messageId: string, answer: string, sources: ChatMessage["sources"]) {
+    updateMessage(threadId, messageId, {
+      body: "",
+      progress: undefined,
+      sources: [],
+      status: "thinking"
+    });
+
+    for (let index = REVEAL_CHUNK_SIZE; index < answer.length; index += REVEAL_CHUNK_SIZE) {
+      updateMessage(threadId, messageId, {
+        body: answer.slice(0, index)
+      });
+      await wait(REVEAL_INTERVAL_MS);
+    }
+
+    updateMessage(threadId, messageId, {
+      body: answer,
+      sources,
+      status: "ready"
+    });
+  }
+
   async function handleQuestionSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const question = composerValue.trim();
@@ -255,12 +279,7 @@ export default function Home() {
         history,
         ({ message }) => updateMessage(threadKey, assistantMessageId, { progress: message })
       );
-      updateMessage(threadKey, assistantMessageId, {
-        body: result.answer,
-        progress: undefined,
-        sources: result.sources,
-        status: "ready"
-      });
+      await revealAssistantAnswer(threadKey, assistantMessageId, result.answer, result.sources);
     } catch {
       updateMessage(threadKey, assistantMessageId, {
         body: "답변을 불러오지 못했어요. 잠시 뒤 다시 질문해 주세요.",
@@ -358,4 +377,8 @@ export default function Home() {
       </section>
     </main>
   );
+}
+
+function wait(durationMs: number) {
+  return new Promise((resolve) => setTimeout(resolve, durationMs));
 }

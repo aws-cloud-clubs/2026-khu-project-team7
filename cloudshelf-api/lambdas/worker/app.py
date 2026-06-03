@@ -363,7 +363,7 @@ def _generate_answer(
                 body=json.dumps(
                     {
                         "anthropic_version": "bedrock-2023-05-31",
-                        "max_tokens": 700,
+                        "max_tokens": 1200,
                         "messages": [
                             {
                                 "role": "user",
@@ -373,7 +373,8 @@ def _generate_answer(
                                     "아래 근거를 우선 사용하고, 사용자의 요청이 일반 개념 보강을 요구하면 "
                                     "일반 지식은 '보강 설명'이라고 분리해서 짧게 덧붙여. "
                                     "관련 출처 번호를 함께 언급해. "
-                                    "여러 자료가 함께 등장하면 공통점과 차이점을 나눠서 설명해.\n\n"
+                                    "여러 자료가 함께 등장하면 공통점과 차이점을 나눠서 설명해. "
+                                    "답변은 완성된 문장으로 끝내고, 너무 길어질 때는 핵심 항목 위주로 마무리해.\n\n"
                                     f"최근 대화:\n{conversation_context or '(없음)'}\n\n"
                                     f"질문: {question}\n\n근거:\n{context}"
                                 ),

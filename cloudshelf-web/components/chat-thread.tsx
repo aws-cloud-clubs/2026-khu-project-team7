@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef } from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useRef } from "react";
 import { FilePlus2, FileText, Paperclip, Search, Send, Sparkles } from "lucide-react";
 
 import { type ChatMessage } from "../lib/cloudshelf-ui";
@@ -24,6 +24,15 @@ export function ChatThread({
   threadTitle
 }: ChatThreadProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) {
+      return;
+    }
+
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
+  }
 
   useEffect(() => {
     const scrollElement = scrollRef.current;
@@ -89,6 +98,7 @@ export function ChatThread({
           <textarea
             aria-label="질문 입력"
             onChange={(event) => onComposerChange(event.target.value)}
+            onKeyDown={handleComposerKeyDown}
             placeholder="이번 발표에서 CloudWatch랑 SQS를 왜 썼는지 짧게 설명해줘"
             value={composerValue}
           />
