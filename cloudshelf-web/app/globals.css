@@ -449,6 +449,10 @@ h2 {
   margin: 0 auto;
 }
 
+.user-message {
+  grid-template-columns: minmax(0, 1fr) 34px;
+}
+
 .avatar {
   border-radius: 7px;
   font-size: 12px;
@@ -473,6 +477,20 @@ h2 {
   padding-top: 3px;
 }
 
+.user-message .avatar {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.user-message .message-body {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
+  max-width: min(720px, 86%);
+  min-width: min(320px, 100%);
+  width: fit-content;
+}
+
 .message-body p {
   color: #343230;
   font-size: 15px;
@@ -488,7 +506,8 @@ h2 {
   background: var(--surface-soft);
   border: 1px solid var(--line);
   border-radius: 8px;
-  display: inline-block;
+  display: block;
+  overflow-wrap: anywhere;
   padding: 10px 12px;
 }
 
@@ -1044,6 +1063,15 @@ h2 {
 
   .message {
     grid-template-columns: 30px minmax(0, 1fr);
+  }
+
+  .user-message {
+    grid-template-columns: minmax(0, 1fr) 30px;
+  }
+
+  .user-message .message-body {
+    max-width: 100%;
+    min-width: min(260px, 100%);
   }
 
   h2 {
