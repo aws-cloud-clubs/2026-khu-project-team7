@@ -42,6 +42,15 @@ export type QuestionResult = {
   sources: QuestionSource[];
 };
 
+export type LibraryNote = {
+  body: string;
+  createdAt: number;
+  documentId?: string;
+  noteId: string;
+  selectedText?: string;
+  tags?: string[];
+};
+
 type UploadUrlResponse = {
   documentId: string;
   uploadUrl: string;
@@ -67,6 +76,14 @@ type DocumentResponse = {
 
 type DocumentsResponse = {
   documents: LibraryDocument[];
+};
+
+type NotesResponse = {
+  notes: LibraryNote[];
+};
+
+type NoteResponse = {
+  note: LibraryNote;
 };
 
 export function isApiConfigured() {
@@ -152,6 +169,31 @@ export async function askQuestion(
     mode: "api",
     sources: job.sources ?? []
   };
+}
+
+export async function listNotes() {
+  if (!API_URL) {
+    return null;
+  }
+  return (await request<NotesResponse>("/notes")).notes;
+}
+
+export async function createNote(body: string, tags: string[] = []) {
+  if (!API_URL) {
+    return {
+      body,
+      createdAt: Date.now() / 1000,
+      noteId: `demo-note-${crypto.randomUUID()}`,
+      tags
+    } satisfies LibraryNote;
+  }
+
+  return (
+    await request<NoteResponse>("/notes", {
+      body: JSON.stringify({ body, tags }),
+      method: "POST"
+    })
+  ).note;
 }
 
 async function waitForJob(jobId: string, onProgress: (message: string) => void, maxPollAttempts: number) {

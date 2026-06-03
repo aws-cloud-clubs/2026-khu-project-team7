@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
-  ChevronDown,
   Clock,
   FilePlus2,
   FileText,
@@ -25,8 +24,11 @@ import {
 } from "lucide-react";
 import {
   askQuestion,
+  createNote,
   isApiConfigured,
+  type LibraryNote,
   type LibraryDocument,
+  listNotes,
   listDocuments,
   type QuestionSource,
   uploadDocument
@@ -56,6 +58,12 @@ type ChatMessage = {
   sources?: QuestionSource[];
   status?: "failed" | "ready" | "thinking";
 };
+
+type ViewMode = "chat" | "library" | "notes";
+
+const emptyApiFolders: Array<{ name: string; documents: FolderDocument[] }> = [
+  { name: "새 자료함", documents: [] }
+];
 
 const initialFolders: Array<{ name: string; documents: FolderDocument[] }> = [
   {
@@ -194,56 +202,104 @@ function foldersFromApi(documents: LibraryDocument[]) {
   return Array.from(grouped.entries()).map(([name, items]) => ({ name, documents: items }));
 }
 
+function formatNoteTime(timestamp: number) {
+  return new Date(timestamp * 1000).toLocaleString("ko-KR", {
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    month: "short"
+  });
+}
+
 export default function Home() {
-  const [folderItems, setFolderItems] = useState(initialFolders);
-  const [selectedFolderName, setSelectedFolderName] = useState(initialFolders[0].name);
+  const [activeView, setActiveView] = useState<ViewMode>("chat");
+  const [folderItems, setFolderItems] = useState(() => (isApiConfigured() ? emptyApiFolders : initialFolders));
+  const [selectedFolderName, setSelectedFolderName] = useState(() =>
+    isApiConfigured() ? emptyApiFolders[0].name : initialFolders[0].name
+  );
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [composerValue, setComposerValue] = useState("");
+  const [conversationItems, setConversationItems] = useState(conversations);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
   const [messagesByThread, setMessagesByThread] = useState(initialMessagesByThread);
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [noteItems, setNoteItems] = useState<LibraryNote[]>([]);
+  const [notesLoaded, setNotesLoaded] = useState(false);
+  const [noteValue, setNoteValue] = useState("");
   const uploadInputRef = useRef<HTMLInputElement>(null);
-  const selectedFolder = folderItems.find((folder) => folder.name === selectedFolderName) ?? folderItems[0];
+  const selectedFolder =
+    folderItems.find((folder) => folder.name === selectedFolderName) ?? folderItems[0] ?? emptyApiFolders[0];
 
   const visibleConversations = useMemo(() => {
-    return [...conversations].sort((left, right) => {
+    return [...conversationItems].sort((left, right) => {
       const leftPriority = left.scope === "folder" && left.folderName === selectedFolder.name ? 0 : 1;
       const rightPriority = right.scope === "folder" && right.folderName === selectedFolder.name ? 0 : 1;
       return leftPriority - rightPriority;
     });
-  }, [selectedFolder.name]);
+  }, [conversationItems, selectedFolder.name]);
 
-  const activeConversation = conversations.find((conversation) => conversation.id === activeConversationId);
-  const isNewGeneral = activeConversationId === "new-general";
-  const isNewFolder = activeConversationId === "new-folder";
-  const isThreadOpen = Boolean(activeConversation || isNewGeneral || isNewFolder);
-  const threadTitle =
-    activeConversation?.title ??
-    (isNewGeneral ? "새 일반 대화" : isNewFolder ? `${selectedFolder.name} 새 대화` : "대화");
+  const activeConversation = conversationItems.find((conversation) => conversation.id === activeConversationId);
+  const isThreadOpen = Boolean(activeConversation);
+  const threadTitle = activeConversation?.title ?? "대화";
   const threadScope =
-    activeConversation?.scope === "general" || isNewGeneral
-      ? "일반 대화"
-      : activeConversation?.folderName ?? selectedFolder.name;
+    activeConversation?.scope === "general" ? "일반 대화" : activeConversation?.folderName ?? selectedFolder.name;
   const threadKey = activeConversationId ?? "conversation-home";
   const threadMessages = messagesByThread[threadKey] ?? [];
+  const scopedNotes = useMemo(
+    () => noteItems.filter((note) => !note.tags?.length || note.tags.includes(selectedFolder.name)),
+    [noteItems, selectedFolder.name]
+  );
+  const headerTitle = isThreadOpen
+    ? threadTitle
+    : activeView === "library"
+      ? "자료함"
+      : activeView === "notes"
+        ? "메모"
+        : "대화";
 
   useEffect(() => {
     if (!isApiConfigured()) {
       return;
     }
 
-    void listDocuments().then((documents) => {
-      if (!documents) {
-        return;
-      }
-      const folders = foldersFromApi(documents);
-      if (!folders.length) {
-        return;
-      }
-      setFolderItems(folders);
-      setSelectedFolderName((current) =>
-        folders.some((folder) => folder.name === current) ? current : folders[0].name
-      );
-    }).catch(() => undefined);
+    void listDocuments()
+      .then((documents) => {
+        if (!documents) {
+          return;
+        }
+        const folders = foldersFromApi(documents);
+        const nextFolders = folders.length ? folders : emptyApiFolders;
+        setLibraryError(null);
+        setFolderItems(nextFolders);
+        setSelectedFolderName((current) =>
+          nextFolders.some((folder) => folder.name === current) ? current : nextFolders[0].name
+        );
+      })
+      .catch(() => {
+        setLibraryError("자료 목록을 불러오지 못했어요. API 설정을 확인해 주세요.");
+      });
   }, []);
+
+  useEffect(() => {
+    if (activeView !== "notes" || notesLoaded) {
+      return;
+    }
+    if (!isApiConfigured()) {
+      setNotesLoaded(true);
+      return;
+    }
+
+    void listNotes()
+      .then((notes) => {
+        setNoteItems(notes ?? []);
+        setNoteError(null);
+        setNotesLoaded(true);
+      })
+      .catch(() => {
+        setNoteError("메모를 불러오지 못했어요.");
+        setNotesLoaded(true);
+      });
+  }, [activeView, notesLoaded]);
 
   function updateDocument(folderName: string, documentId: string, update: Partial<FolderDocument>) {
     setFolderItems((currentFolders) =>
@@ -307,6 +363,24 @@ export default function Home() {
     }
   }
 
+  function openConversation(scope: Conversation["scope"]) {
+    const folderName = scope === "folder" ? selectedFolder.name : undefined;
+    const id = `thread-${crypto.randomUUID()}`;
+    const conversation: Conversation = {
+      folderName,
+      id,
+      preview: "첫 질문을 기다리는 중",
+      scope,
+      title: scope === "general" ? "새 일반 대화" : `${folderName} 새 대화`,
+      updatedAt: "방금"
+    };
+
+    setConversationItems((currentConversations) => [conversation, ...currentConversations]);
+    setMessagesByThread((currentThreads) => ({ ...currentThreads, [id]: [] }));
+    setActiveConversationId(id);
+    setActiveView("chat");
+  }
+
   function updateMessage(threadId: string, messageId: string, update: Partial<ChatMessage>) {
     setMessagesByThread((currentThreads) => ({
       ...currentThreads,
@@ -342,6 +416,18 @@ export default function Home() {
       ...currentThreads,
       [threadKey]: [...(currentThreads[threadKey] ?? []), userMessage, assistantMessage]
     }));
+    setConversationItems((currentConversations) =>
+      currentConversations.map((conversation) =>
+        conversation.id === threadKey
+          ? {
+              ...conversation,
+              preview: question,
+              title: conversation.title.startsWith("새 ") ? question.slice(0, 28) : conversation.title,
+              updatedAt: "방금"
+            }
+          : conversation
+      )
+    );
 
     try {
       const result = await askQuestion(
@@ -364,6 +450,23 @@ export default function Home() {
     }
   }
 
+  async function handleNoteSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const body = noteValue.trim();
+    if (!body) {
+      return;
+    }
+
+    try {
+      const note = await createNote(body, [selectedFolder.name]);
+      setNoteItems((currentNotes) => [note, ...currentNotes]);
+      setNoteValue("");
+      setNoteError(null);
+    } catch {
+      setNoteError("메모를 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    }
+  }
+
   return (
     <main className="app-shell">
       <aside className="sidebar">
@@ -376,15 +479,36 @@ export default function Home() {
         </div>
 
         <nav className="primary-nav" aria-label="CloudShelf navigation">
-          <button className="nav-item active" onClick={() => setActiveConversationId(null)} type="button">
+          <button
+            className={activeView === "chat" ? "nav-item active" : "nav-item"}
+            onClick={() => {
+              setActiveView("chat");
+              setActiveConversationId(null);
+            }}
+            type="button"
+          >
             <MessageCircle size={16} aria-hidden="true" />
             대화
           </button>
-          <button className="nav-item" type="button">
+          <button
+            className={activeView === "library" ? "nav-item active" : "nav-item"}
+            onClick={() => {
+              setActiveView("library");
+              setActiveConversationId(null);
+            }}
+            type="button"
+          >
             <Library size={16} aria-hidden="true" />
             자료함
           </button>
-          <button className="nav-item" type="button">
+          <button
+            className={activeView === "notes" ? "nav-item active" : "nav-item"}
+            onClick={() => {
+              setActiveView("notes");
+              setActiveConversationId(null);
+            }}
+            type="button"
+          >
             <BookOpen size={16} aria-hidden="true" />
             메모
           </button>
@@ -406,6 +530,9 @@ export default function Home() {
                 onClick={() => {
                   setSelectedFolderName(folder.name);
                   setActiveConversationId(null);
+                  if (activeView === "chat") {
+                    setActiveView("library");
+                  }
                 }}
                 type="button"
               >
@@ -466,12 +593,17 @@ export default function Home() {
         <header className="chat-header">
           <button
             className="scope-button"
-            onClick={() => (isThreadOpen ? setActiveConversationId(null) : undefined)}
+            onClick={() => {
+              if (isThreadOpen) {
+                setActiveConversationId(null);
+                return;
+              }
+              setActiveView("chat");
+            }}
             type="button"
           >
             {isThreadOpen ? <ArrowLeft size={16} aria-hidden="true" /> : <HomeIcon size={16} aria-hidden="true" />}
-            {isThreadOpen ? threadTitle : "대화"}
-            {!isThreadOpen && <ChevronDown size={15} aria-hidden="true" />}
+            {headerTitle}
           </button>
 
           <div className="header-actions">
@@ -486,7 +618,7 @@ export default function Home() {
           </div>
         </header>
 
-        {isThreadOpen ? (
+        {activeView === "chat" && isThreadOpen ? (
           <>
             <div className="chat-scroll" aria-label="CloudShelf chat">
               <section className="empty-state compact">
@@ -527,8 +659,8 @@ export default function Home() {
                     {message.body && <p className={message.status === "failed" ? "error-message" : undefined}>{message.body}</p>}
                     {Boolean(message.sources?.length) && (
                       <div className="source-list" aria-label="답변 출처">
-                        {message.sources?.map((source) => (
-                          <button key={`${source.documentId}-${source.chunkId}`} type="button">
+                        {message.sources?.map((source, index) => (
+                          <button key={`${source.documentId}-${source.chunkId}-${index}`} type="button">
                             <FileText size={14} aria-hidden="true" />
                             <span>{source.title}</span>
                             <small>{source.chunkId}</small>
@@ -574,6 +706,95 @@ export default function Home() {
               </form>
             </footer>
           </>
+        ) : activeView === "library" ? (
+          <div className="conversation-home" aria-label="자료함">
+            <section className="conversation-panel library-panel">
+              <div className="conversation-title">
+                <div>
+                  <p>Library</p>
+                  <h2>{selectedFolder.name} 자료함</h2>
+                </div>
+                <button className="new-chat-button" onClick={() => uploadInputRef.current?.click()} type="button">
+                  <Upload size={16} aria-hidden="true" />
+                  자료 추가
+                </button>
+              </div>
+
+              {libraryError && <p className="panel-alert">{libraryError}</p>}
+
+              {selectedFolder.documents.length ? (
+                <div className="library-grid">
+                  {selectedFolder.documents.map((document) => (
+                    <article className="library-card" key={document.id}>
+                      <FileText size={18} aria-hidden="true" />
+                      <span>
+                        <strong>{document.title}</strong>
+                        <small>{document.meta}</small>
+                      </span>
+                      {document.status === "ready" ? (
+                        <CheckCircle2 className="ready-icon" size={16} aria-hidden="true" />
+                      ) : document.status === "failed" ? (
+                        <AlertCircle className="failed-icon" size={16} aria-hidden="true" />
+                      ) : (
+                        <Clock className="indexing-icon" size={16} aria-hidden="true" />
+                      )}
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="panel-empty">
+                  <FilePlus2 size={22} aria-hidden="true" />
+                  <strong>아직 자료가 없어요</strong>
+                  <p>PDF, TXT, MD 파일을 올리면 S3에 저장하고 Worker가 천천히 읽어 둡니다.</p>
+                  <button onClick={() => uploadInputRef.current?.click()} type="button">
+                    자료 업로드
+                  </button>
+                </div>
+              )}
+            </section>
+          </div>
+        ) : activeView === "notes" ? (
+          <div className="conversation-home" aria-label="메모">
+            <section className="conversation-panel notes-panel">
+              <div className="conversation-title">
+                <div>
+                  <p>Notes</p>
+                  <h2>{selectedFolder.name} 메모</h2>
+                </div>
+              </div>
+
+              <form className="note-composer" onSubmit={handleNoteSubmit}>
+                <textarea
+                  aria-label="메모 입력"
+                  onChange={(event) => setNoteValue(event.target.value)}
+                  placeholder="발표에서 강조할 점, 다시 볼 개념, 질문 후보를 적어두기"
+                  value={noteValue}
+                />
+                <button disabled={!noteValue.trim()} type="submit">
+                  메모 저장
+                </button>
+              </form>
+
+              {noteError && <p className="panel-alert">{noteError}</p>}
+
+              <div className="note-list">
+                {scopedNotes.length ? (
+                  scopedNotes.map((note) => (
+                    <article className="note-card" key={note.noteId}>
+                      <p>{note.body}</p>
+                      <small>{formatNoteTime(note.createdAt)}</small>
+                    </article>
+                  ))
+                ) : (
+                  <div className="panel-empty">
+                    <BookOpen size={22} aria-hidden="true" />
+                    <strong>{notesLoaded ? "저장된 메모가 없어요" : "메모를 불러오는 중"}</strong>
+                    <p>자료를 보다가 남길 생각을 가볍게 적어두면 발표와 복습 때 바로 꺼낼 수 있어요.</p>
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
         ) : (
           <div className="conversation-home" aria-label="대화 목록">
             <section className="conversation-panel">
@@ -582,21 +803,21 @@ export default function Home() {
                   <p>Conversations</p>
                   <h2>대화 시작하기</h2>
                 </div>
-                <button className="new-chat-button" onClick={() => setActiveConversationId("new-general")} type="button">
+                <button className="new-chat-button" onClick={() => openConversation("general")} type="button">
                   <Plus size={16} aria-hidden="true" />
                   새 대화
                 </button>
               </div>
 
               <div className="start-options">
-                <button onClick={() => setActiveConversationId("new-general")} type="button">
+                <button onClick={() => openConversation("general")} type="button">
                   <MessageSquare size={18} aria-hidden="true" />
                   <span>
                     <strong>일반 대화 시작</strong>
                     <small>특정 폴더에 묶지 않고 전체 자료와 자유롭게 대화</small>
                   </span>
                 </button>
-                <button onClick={() => setActiveConversationId("new-folder")} type="button">
+                <button onClick={() => openConversation("folder")} type="button">
                   <Folder size={18} aria-hidden="true" />
                   <span>
                     <strong>{selectedFolder.name} 맥락으로 시작</strong>
@@ -610,7 +831,10 @@ export default function Home() {
                   <button
                     className="conversation-card"
                     key={conversation.id}
-                    onClick={() => setActiveConversationId(conversation.id)}
+                    onClick={() => {
+                      setActiveConversationId(conversation.id);
+                      setActiveView("chat");
+                    }}
                     type="button"
                   >
                     <span className="conversation-icon">

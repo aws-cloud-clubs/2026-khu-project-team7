@@ -655,6 +655,146 @@ h2 {
   white-space: nowrap;
 }
 
+.library-panel,
+.notes-panel {
+  display: grid;
+  gap: 18px;
+}
+
+.panel-alert {
+  background: #fff6ed;
+  border: 1px solid #fed7aa;
+  border-radius: 8px;
+  color: #9a3412;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+  padding: 10px 12px;
+}
+
+.library-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.library-card,
+.note-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.library-card {
+  align-items: center;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 24px minmax(0, 1fr) 20px;
+  min-height: 64px;
+  padding: 12px 14px;
+}
+
+.library-card strong {
+  display: block;
+  font-size: 14px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-card small,
+.note-card small {
+  color: var(--muted);
+  display: block;
+  font-size: 12px;
+  margin-top: 5px;
+}
+
+.panel-empty {
+  align-items: center;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  color: var(--muted);
+  display: grid;
+  justify-items: center;
+  min-height: 220px;
+  padding: 26px;
+  text-align: center;
+}
+
+.panel-empty strong {
+  color: var(--text);
+  font-size: 16px;
+  margin-top: 10px;
+}
+
+.panel-empty p {
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 8px 0 0;
+  max-width: 360px;
+}
+
+.panel-empty button {
+  background: #242424;
+  border: 0;
+  border-radius: 7px;
+  color: #fff;
+  margin-top: 16px;
+  min-height: 36px;
+  padding: 0 13px;
+}
+
+.note-composer {
+  align-items: stretch;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) 104px;
+  padding: 10px;
+}
+
+.note-composer textarea {
+  background: transparent;
+  border: 0;
+  line-height: 1.55;
+  min-height: 88px;
+  outline: 0;
+  resize: vertical;
+}
+
+.note-composer button {
+  background: #242424;
+  border: 0;
+  border-radius: 7px;
+  color: #fff;
+  min-height: 42px;
+  padding: 0 12px;
+}
+
+.note-composer button:disabled {
+  background: #d8d6d1;
+  cursor: default;
+}
+
+.note-list {
+  display: grid;
+  gap: 8px;
+}
+
+.note-card {
+  padding: 14px;
+}
+
+.note-card p {
+  color: #343230;
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
 .composer-wrap {
   background: linear-gradient(180deg, rgb(255 255 255 / 0), var(--background) 22%);
   align-items: center;
@@ -825,6 +965,10 @@ h2 {
     align-items: flex-start;
     flex-direction: row;
     grid-column: 2;
+  }
+
+  .note-composer {
+    grid-template-columns: 1fr;
   }
 
   .message {
