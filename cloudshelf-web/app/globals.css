@@ -216,10 +216,8 @@ h1 {
 .nav-item,
 .folder,
 .document-item,
-.icon-button,
 .upload-drop,
 .scope-button,
-.scope-pill,
 .composer-meta button,
 .composer-icon,
 .send-button {
@@ -253,10 +251,8 @@ h1 {
 .nav-item:hover,
 .folder:hover,
 .document-item:hover,
-.icon-button:hover,
 .upload-drop:hover,
 .scope-button:hover,
-.scope-pill:hover,
 .composer-meta button:hover,
 .composer-icon:hover {
   background: var(--surface-hover);
@@ -285,20 +281,10 @@ h1 {
   display: flex;
   font-size: 11px;
   font-weight: 750;
-  justify-content: space-between;
+  justify-content: flex-start;
   margin-bottom: 7px;
   padding-left: 8px;
   text-transform: uppercase;
-}
-
-.icon-button {
-  align-items: center;
-  border-radius: 5px;
-  color: var(--muted);
-  display: grid;
-  height: 28px;
-  place-items: center;
-  width: 28px;
 }
 
 .upload-panel {
@@ -336,7 +322,8 @@ h1 {
 }
 
 .document-list {
-  flex: 1;
+  display: grid;
+  gap: 14px;
   max-height: none;
   overflow: auto;
   padding-right: 2px;
@@ -344,7 +331,7 @@ h1 {
 
 .document-item {
   grid-template-columns: 18px minmax(0, 1fr) 16px;
-  min-height: 44px;
+  min-height: 50px;
 }
 
 .document-item strong {
@@ -387,7 +374,7 @@ h1 {
   border-bottom: 1px solid var(--line);
   display: flex;
   gap: 16px;
-  justify-content: space-between;
+  justify-content: flex-start;
   min-height: 58px;
   padding: 0 24px;
 }
@@ -400,30 +387,6 @@ h1 {
   gap: 8px;
   min-height: 34px;
   padding: 0 9px;
-}
-
-.header-actions {
-  align-items: center;
-  display: flex;
-  gap: 7px;
-}
-
-.scope-pill {
-  align-items: center;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  display: inline-flex;
-  font-size: 12px;
-  gap: 6px;
-  min-height: 30px;
-  padding: 0 10px;
-}
-
-.scope-pill.active {
-  background: var(--accent-soft);
-  border-color: #c9dcff;
-  color: #1f4fa5;
 }
 
 .chat-scroll {
@@ -1048,7 +1011,6 @@ h2 {
     padding: 12px 16px;
   }
 
-  .header-actions,
   .composer-meta {
     flex-wrap: wrap;
   }

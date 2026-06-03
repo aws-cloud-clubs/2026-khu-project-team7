@@ -1,5 +1,5 @@
 import { type ChangeEvent, type RefObject } from "react";
-import { BookOpen, FileText, Folder, Library, MessageCircle, Plus, Upload } from "lucide-react";
+import { BookOpen, FileText, Folder, Library, MessageCircle, Upload } from "lucide-react";
 
 import { type FolderItem, type ViewMode } from "../lib/cloudshelf-ui";
 import { StatusIcon } from "./status-icon";
@@ -57,9 +57,6 @@ export function Sidebar({
       <section className="sidebar-block" aria-labelledby="folders">
         <div className="block-heading">
           <span id="folders">자료 폴더</span>
-          <button className="icon-button" title="폴더 추가" type="button">
-            <Plus size={15} aria-hidden="true" />
-          </button>
         </div>
 
         <div className="folder-list">

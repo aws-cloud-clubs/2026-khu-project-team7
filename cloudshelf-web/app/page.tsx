@@ -320,7 +320,6 @@ export default function Home() {
             }
             setActiveView("chat");
           }}
-          threadScope={threadScope}
         />
 
         {activeView === "chat" && isThreadOpen ? (
